@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Price Changes · {{ app_name }}{% endblock %}
+{% block content %}
+{% set keep = ({"kind": kind} if kind != 'selling' else {}) %}{% if q %}{% set keep = dict(keep, q=q) %}{% endif %}
+{% set period_q = ('date_from=' ~ date_from ~ '&date_to=' ~ date_to) if custom else ('days=' ~ days) %}
+<div class="page-head">
+  <div>
+    <h1 class="page-title">Price Changes</h1>
+    <p class="muted">{{ period_start.strftime('%b %d, %Y') }} – {{ period_end.strftime('%b %d, %Y') }} · every time an item's selling price was changed — from Products, the POS ★, or a bulk update</p>
+  </div>
+  <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+    {% set pp_url = "/reports/price-changes" %}{% set pp_keep = keep %}{% include "_period_picker.html" %}
+    <a class="btn-secondary" href="/reports/price-changes/export?{{ period_q }}&kind={{ kind }}{{ '&q=' ~ q|urlencode if q }}">⬇ Download Excel</a>
+  </div>
+</div>
+
+<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:14px;">
+  <div class="tabs" style="margin:0;">
+    <a class="tab {{ 'active' if kind == 'selling' }}" href="?{{ period_q }}{{ '&q=' ~ q|urlencode if q }}">Selling price ({{ selling_count }})</a>
+    <a class="tab {{ 'active' if kind == 'tier' }}" href="?{{ period_q }}&kind=tier{{ '&q=' ~ q|urlencode if q }}">Markup / Margin ({{ tier_count }})</a>
+    <a class="tab {{ 'active' if kind == 'all' }}" href="?{{ period_q }}&kind=all{{ '&q=' ~ q|urlencode if q }}">All ({{ selling_count + tier_count }})</a>
+  </div>
+  <form method="get" style="display:flex;gap:6px;">
+    {% if custom %}<input type="hidden" name="date_from" value="{{ date_from }}"><input type="hidden" name="date_to" value="{{ date_to }}">{% else %}<input type="hidden" name="days" value="{{ days }}">{% endif %}
+    <input type="hidden" name="kind" value="{{ kind }}">
+    <input class="search" type="search" name="q" value="{{ q }}" placeholder="Search item…" style="width:240px;">
+  </form>
+</div>
+
+<div class="stat-row">
+  <div class="mini-stat"><span class="mini-num">{{ rows|length }}</span><span>Price changes on {{ item_count }} item{{ 's' if item_count != 1 }}</span></div>
+  <div class="mini-stat"><span class="mini-num" style="color:#15803d;">{{ up_count }}</span><span>Raised</span></div>
+  <div class="mini-stat"><span class="mini-num neg">{{ down_count }}</span><span>Lowered</span></div>
+</div>
+
+<style>
+  table.grid.pc-fit th, table.grid.pc-fit td { padding: 9px 10px; font-size: 13px; }
+  table.grid.pc-fit td.pc-item { white-space: normal; min-width: 200px; }
+</style>
+<div class="table-wrap">
+  <table class="grid pc-fit">
+    <thead>
+      <tr><th>Date</th><th>Item</th><th>Price</th><th class="num">Old</th><th class="num">New</th><th class="num">Change</th><th>From</th><th>By</th></tr>
+    </thead>
+    <tbody>
+      {% for r in rows %}
+      {% set at = r.at %}
+      <tr>
+        <td>{{ at.strftime('%b %d, %Y') if at else '' }}<div class="muted" style="font-size:11.5px;">{{ at.strftime('%I:%M %p') if at else '' }}</div></td>
+        <td class="pc-item">{% if r.product %}<a class="btn-link" href="/products/{{ r.product.id }}/edit?back={{ back_here() }}">{{ r.name }}</a>{% else %}{{ r.name }}{% endif %}</td>
+        <td class="muted">{{ r.label }}</td>
+        <td class="num muted">{{ r.old|peso }}</td>
+        <td class="num strong">{{ r.new|peso }}</td>
+        <td class="num {{ 'neg' if r.diff < 0 }}" style="{{ 'color:#15803d;' if r.diff > 0 }}">
+          {{ '+' if r.diff > 0 else '−' }}{{ (r.diff|abs)|peso }}{% if r.pct is not none %} <span class="muted" style="font-size:11.5px;">({{ '%+.0f'|format(r.pct) }}%)</span>{% endif %}
+        </td>
+        <td>{{ r.source }}</td>
+        <td>{{ r.user }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="8" class="empty">No price changes in this period.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<p class="muted" style="margin-top:14px;font-size:12.5px;">
+  Read from the Activity Log. <strong>Markup / Margin</strong> prices also move by themselves when an item's cost changes, so they're on their own tab.
+  To undo a POS ★ change, use <a class="btn-link" href="/reports/pos-price-changes">POS Price Changes</a>.
+</p>
+{% endblock %}

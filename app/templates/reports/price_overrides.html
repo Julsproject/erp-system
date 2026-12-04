@@ -23,8 +23,14 @@
   <div class="mini-stat"><span class="mini-num" style="color:#15803d;">+{{ total_over|peso }}</span><span>Total charged above list ({{ over_count }} line{{ 's' if over_count != 1 }})</span></div>
 </div>
 
+<style>
+  /* Fit the whole row on one screen: tighter cells, the item name wraps. */
+  table.grid.po-fit th, table.grid.po-fit td { padding: 9px 10px; font-size: 13px; }
+  table.grid.po-fit td.po-item { white-space: normal; min-width: 180px; }
+  table.grid.po-fit .txn { font-size: 10.5px; padding: 2px 7px; }
+</style>
 <div class="table-wrap">
-  <table class="grid">
+  <table class="grid po-fit">
     <thead>
       <tr>
         <th>Invoice #</th><th>Date</th><th>Cashier</th><th>Product</th><th></th>
@@ -36,12 +42,12 @@
       {% for r in rows %}
       <tr>
         <td class="strong">{{ r.sale.invoice_no }}</td>
-        <td>{{ r.sale.created_at.strftime('%b %d, %Y %I:%M %p') if r.sale.created_at else '' }}</td>
+        <td>{{ r.sale.created_at.strftime('%b %d, %Y') if r.sale.created_at else '' }}<div class="muted" style="font-size:11.5px;">{{ r.sale.created_at.strftime('%I:%M %p') if r.sale.created_at else '' }}</div></td>
         <td>{{ (r.sale.cashier.full_name or r.sale.cashier.username) if r.sale.cashier else '—' }}</td>
-        <td>{{ r.product.name }}</td>
+        <td class="po-item">{{ r.product.name }}</td>
         <td>
-          {% if r.direction == 'over' %}<span class="txn" style="background:#f0fdf4;color:#15803d;">charged more</span>
-          {% else %}<span class="txn" style="background:#fef2f2;color:#b91c1c;">charged less</span>{% endif %}
+          {% if r.direction == 'over' %}<span class="txn" style="background:#f0fdf4;color:#15803d;">more</span>
+          {% else %}<span class="txn" style="background:#fef2f2;color:#b91c1c;">less</span>{% endif %}
         </td>
         <td class="num">{{ r.qty|qty }}</td>
         <td class="num muted">{{ r.benchmark|peso }}</td>

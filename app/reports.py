@@ -785,6 +785,154 @@ def export_discounts(
 POS_PRICE_SUMMARY = "% from POS:%"   # pos.pos_set_price writes "... from POS: ₱old → ₱new per unit"
 
 
+def _price_key_label(key: str, base_unit: str):
+    """Audit-log change key → (label, kind). kind is "selling" for the price
+    charged per unit (Fixed price, a unit's own price) or "tier" for the
+    Markup/Margin prices; None for keys that aren't a selling price."""
+    if key == "selling_price":
+        return f"Fixed price per {base_unit}", "selling"
+    if key == "markup_price":
+        return "Markup price", "tier"
+    if key == "margin_price":
+        return "Margin price", "tier"
+    if key.startswith("unit_price:"):
+        return f"{key.split(':', 1)[1]} price", "selling"
+    if key.startswith("unit_price[") and key.endswith("]"):
+        return f"{key[11:-1]} price", "selling"
+    if key == "unit_price":
+        return "Unit price", "selling"
+    if key.startswith("unit[") and "]." in key:
+        unit, field = key[5:].split("].", 1)
+        if field in ("markup_price", "margin_price"):
+            return f"{unit} {field.split('_')[0]} price", "tier"
+    return None, None
+
+
+def _price_change_rows(db: Session, period_start: date, period_end: date, q: str = "") -> list:
+    """Every change to an item's selling price, from any screen (Products
+    edit, POS ★ Set as new price, bulk update), newest first — read from the
+    Activity Log, one row per price that changed. Cost changes aren't here."""
+    query = (
+        db.query(models.AuditLog)
+        .filter(models.AuditLog.entity_type == "product",
+                models.AuditLog.changes.like("%price%"),
+                _local_date(models.AuditLog.created_at).between(period_start, period_end))
+        .order_by(models.AuditLog.created_at.desc(), models.AuditLog.id.desc())
+    )
+    entries = query.all()
+    ids = {e.entity_id for e in entries if e.entity_id}
+    products = {p.id: p for p in db.query(models.Product).filter(models.Product.id.in_(ids)).all()} if ids else {}
+    users = {u.id: u for u in db.query(models.User).all()}
+    words = [w for w in (q or "").lower().split() if w]
+    rows = []
+    for e in entries:
+        try:
+            changes = json.loads(e.changes or "{}")
+        except ValueError:
+            continue
+        product = products.get(e.entity_id)
+        name = product.name if product else (e.summary or "")
+        if words and not all(w in name.lower() for w in words):
+            continue
+        base_unit = product.unit_type.name if product and product.unit_type else "unit"
+        summary = e.summary or ""
+        source = "POS ★" if " from POS:" in summary else ("Bulk update" if summary.startswith("Bulk price") else "Products")
+        who = users.get(e.user_id)
+        for key, val in changes.items():
+            label, kind = _price_key_label(key, base_unit)
+            if not label or not isinstance(val, list) or len(val) != 2:
+                continue
+            try:
+                old, new = Decimal(str(val[0] or 0)), Decimal(str(val[1] or 0))
+            except Exception:
+                continue
+            if old == new:
+                continue
+            rows.append({
+                "entry": e, "at": e.created_at.astimezone(MANILA) if e.created_at else None,
+                "product": product, "name": name, "label": label, "kind": kind,
+                "old": old, "new": new, "diff": new - old,
+                "pct": ((new - old) / old * 100) if old else None,
+                "source": source, "user": (who.full_name or who.username) if who else "—",
+            })
+    return rows
+
+
+def _price_change_context(db, days, date_from, date_to, kind, q):
+    period_start, period_end, custom = _resolve_period(days, date_from, date_to)
+    all_rows = _price_change_rows(db, period_start, period_end, q)
+    kind = kind if kind in ("selling", "tier", "all") else "selling"
+    rows = all_rows if kind == "all" else [r for r in all_rows if r["kind"] == kind]
+    return period_start, period_end, custom, kind, all_rows, rows
+
+
+@router.get("/reports/price-changes", response_class=HTMLResponse)
+def price_changes_report(
+    request: Request, days: int = 30, date_from: str = "", date_to: str = "",
+    kind: str = "selling", q: str = "",
+    db: Session = Depends(get_db), user=Depends(get_current_user),
+):
+    if not user:
+        return RedirectResponse("/login", status_code=302)
+    if not is_staff(user):
+        return RedirectResponse("/pos", status_code=302)
+    period_start, period_end, custom, kind, all_rows, rows = _price_change_context(db, days, date_from, date_to, kind, q)
+    return templates.TemplateResponse(
+        "reports/price_changes.html",
+        {
+            "request": request, "app_name": request.app.title, "user": user,
+            "days": days, "date_from": date_from, "date_to": date_to,
+            "period_start": period_start, "period_end": period_end, "custom": custom,
+            "kind": kind, "q": q, "rows": rows,
+            "selling_count": sum(1 for r in all_rows if r["kind"] == "selling"),
+            "tier_count": sum(1 for r in all_rows if r["kind"] == "tier"),
+            "up_count": sum(1 for r in rows if r["diff"] > 0),
+            "down_count": sum(1 for r in rows if r["diff"] < 0),
+            "item_count": len({r["name"] for r in rows}),
+        },
+    )
+
+
+@router.get("/reports/price-changes/export")
+def export_price_changes(
+    days: int = 30, date_from: str = "", date_to: str = "", kind: str = "selling", q: str = "",
+    db: Session = Depends(get_db), user=Depends(get_current_user),
+):
+    if not user:
+        return RedirectResponse("/login", status_code=302)
+    if not is_staff(user):
+        return RedirectResponse("/pos", status_code=302)
+    period_start, period_end, _, _, _, rows = _price_change_context(db, days, date_from, date_to, kind, q)
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Price Changes"
+    ws.append(["Date", "Time", "Item", "Price", "Old price", "New price", "Change", "Change %", "Changed from", "By"])
+    header_fill = PatternFill("solid", fgColor="1F6FEB")
+    for cell in ws[1]:
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = header_fill
+    for r in rows:
+        at = r["at"]
+        ws.append([
+            at.strftime("%Y-%m-%d") if at else "", at.strftime("%I:%M %p") if at else "",
+            r["name"], r["label"], float(r["old"]), float(r["new"]), float(r["diff"]),
+            round(float(r["pct"]), 1) if r["pct"] is not None else "", r["source"], r["user"],
+        ])
+    for i, width in enumerate([12, 10, 40, 22, 12, 12, 12, 10, 14, 16], start=1):
+        ws.column_dimensions[get_column_letter(i)].width = width
+    ws.freeze_panes = "A2"
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    filename = f"price_changes_{period_start.isoformat()}_{period_end.isoformat()}.xlsx"
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
 def _pos_price_change_rows(db: Session, period_start: date, period_end: date) -> list:
     """Every "★ Set as new price" saved from a POS cart, newest first, with
     who did it, the price now, and whether it was already undone. Read from
