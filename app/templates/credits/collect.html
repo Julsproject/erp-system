@@ -204,6 +204,10 @@
       <input name="si_date" type="date" value="" max="{{ today_iso }}" form="issueSiForm">
       <small class="hint">Set this if the payment/SI was actually done earlier and you're only encoding it now.</small>
     </label>
+    <label>VAT written on the SI <span class="muted">(optional)</span>
+      <input name="si_vat" id="siVatInput" type="text" inputmode="decimal" placeholder="computed: ₱0.00" autocomplete="off" oninput="updateSiTotal()" form="issueSiForm">
+      <small class="hint">Leave blank to use the computed 12% VAT. If the handwritten SI shows a different VAT, type it here and the books will follow the SI.</small>
+    </label>
     <div class="form-actions" style="margin-top:14px;">
       <button class="btn-secondary" type="submit" id="issueSiSubmit" form="issueSiForm" disabled>Issue SI</button>
     </div>
@@ -419,7 +423,11 @@
     if (!btn) return;
     const checked = Array.from(document.querySelectorAll('.vatChk:checked'));
     const total = checked.reduce((sum, c) => sum + (parseFloat(c.dataset.total) || 0), 0);
-    const vat = total * 0.12 / 1.12;
+    const computed = total * 0.12 / 1.12;
+    const vatInput = document.getElementById('siVatInput');
+    const typed = vatInput ? parseFloat(vatInput.value.replace(/[₱,\s]/g, '')) : NaN;
+    const vat = typed > 0 ? typed : computed;
+    if (vatInput) vatInput.placeholder = 'computed: ' + peso(computed);
     btn.textContent = checked.length ? ('Issue SI — recognize ' + peso(vat) + ' VAT') : 'Issue SI';
     btn.disabled = checked.length === 0;
     const vatTotalCell = document.getElementById('siVatTotal');
@@ -473,7 +481,14 @@
         alert("Enter the SI's own invoice number.");
         return;
       }
-      if (!confirm('Issue SI ' + invoiceNo + ' recognizing VAT on ' + checked + ' Delivery Receipt(s)?')) {
+      const total = Array.from(document.querySelectorAll('.vatChk:checked')).reduce((s, c) => s + (parseFloat(c.dataset.total) || 0), 0);
+      const computed = Math.round(total * 12 / 112 * 100) / 100;
+      const typed = parseFloat(issueSiForm.si_vat.value.replace(/[₱,\s]/g, ''));
+      let note = '';
+      if (typed > 0 && Math.abs(typed - computed) >= 0.01) {
+        note = '\n\nVAT as written on the SI: ' + peso(typed) + '\n(computed would be ' + peso(computed) + ', a difference of ' + peso(Math.abs(typed - computed)) + ')';
+      }
+      if (!confirm('Issue SI ' + invoiceNo + ' recognizing VAT on ' + checked + ' Delivery Receipt(s)?' + note)) {
         e.preventDefault();
         return;
       }

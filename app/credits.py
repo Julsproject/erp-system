@@ -578,6 +578,7 @@ def _render_collect(request: Request, db: Session, user, *, q: str = "", custome
 def issue_si(
     customer_id: int, request: Request,
     dr_sale_ids: list[str] = Form([]), si_invoice_no: str = Form(""), si_date: str = Form(""),
+    si_vat: str = Form(""),
     db: Session = Depends(get_db), user=Depends(get_current_user),
 ):
     """Issue a single consolidated SI recognizing Output VAT on one or more
@@ -637,7 +638,19 @@ def issue_si(
     subtotal = sum(((s.subtotal or Decimal("0")) * share(s) for s in drs), Decimal("0"))
     discount_total = sum(((s.discount_total or Decimal("0")) * share(s) for s in drs), Decimal("0"))
     total = sum((open_amounts[s.id] for s in drs), Decimal("0"))
-    vat_amount = _vat_of(total)
+    computed_vat = _vat_of(total)
+    vat_amount = computed_vat
+    # The SI is handwritten: when the VAT written on it differs from the
+    # 12/112 computed here (rounding, or how it was worked out on paper),
+    # the books follow what's written on the SI.
+    raw_vat = (si_vat or "").replace(",", "").replace("₱", "").strip()
+    if raw_vat:
+        try:
+            vat_amount = _money(Decimal(raw_vat))
+        except Exception:
+            return _back("Enter the VAT written on the SI as a number, e.g. 14174.68.")
+        if vat_amount <= 0 or vat_amount >= total:
+            return _back(f"The VAT written on the SI (₱{vat_amount:,.2f}) has to be more than ₱0 and less than the SI total ₱{total:,.2f}.")
     net_amount = total - vat_amount
 
     si = models.Sale(
@@ -677,7 +690,8 @@ def issue_si(
         db, user=user, request=request, action="create", entity_type="sale",
         entity_id=si.id, entity_label=si.invoice_no,
         summary=f"Issued SI {si.invoice_no} — Output VAT ₱{vat_amount} on {len(drs)} DR(s): "
-                + ", ".join(dr.invoice_no for dr in drs),
+                + ", ".join(dr.invoice_no for dr in drs)
+                + (f" (VAT as written on the SI; computed was ₱{computed_vat})" if vat_amount != computed_vat else ""),
     )
     db.commit()
     return RedirectResponse(f"/credits/collect?customer_id={customer_id}", status_code=status.HTTP_302_FOUND)
