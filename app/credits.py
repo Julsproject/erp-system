@@ -552,7 +552,10 @@ def _render_collect(request: Request, db: Session, user, *, q: str = "", custome
         matches = (
             db.query(models.Customer)
             .join(models.Sale, models.Sale.customer_id == models.Customer.id)
-            .filter(models.Sale.receivable_amount > 0, models.Customer.name.ilike(f"%{q}%"))
+            # A customer with a DR is listed even when fully paid, so an SI
+            # can still be issued for it when they ask for one.
+            .filter((models.Sale.receivable_amount > 0) | func.upper(models.Sale.receipt_type).in_(DR_BOOKLETS),
+                    models.Customer.name.ilike(f"%{q}%"))
             .distinct()
             .order_by(models.Customer.name)
             .limit(20)
