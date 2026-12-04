@@ -94,6 +94,8 @@
             <input type="checkbox" class="vatChk" name="dr_sale_ids" value="{{ sale.id }}" data-total="{{ si_open[sale.id] }}" autocomplete="off" onchange="updateSiTotal()" form="issueSiForm">
             <span class="muted">paid {{ si_open[sale.id]|peso }}</span>
           </label>
+          {% elif (sale.receipt_type or '')|upper in ('DRB', 'DRS') %}
+          <span class="muted" style="font-size:12px;" title="Nothing paid on this DR yet — pay it first, then tick it here for the SI">pay first</span>
           {% endif %}
         </td>
         {% endif %}
