@@ -294,6 +294,20 @@ def sale_cogs(sale: models.Sale) -> Decimal:
     return _money(-total if sale.txn_type == "refund" else total)
 
 
+def sale_freebie_cost(sale: models.Sale) -> Decimal:
+    """The part of sale_cogs that's 🎁 freebies (lines with price_tier
+    "freebie", given at ₱0 with the purchase). Their cost is a promotion
+    expense — booked to Promotions & Freebies, the account an Inventory
+    Adjustment "Freebie / promo" uses — not Cost of Sales. Same sign rule as
+    sale_cogs."""
+    total = sum(
+        (Decimal(str(ln.qty or 0)) * Decimal(str(ln.unit_factor or 1)) * Decimal(str(ln.unit_cost or 0))
+         for ln in sale.lines if (ln.price_tier or "") == "freebie"),
+        ZERO,
+    )
+    return _money(-total if sale.txn_type == "refund" else total)
+
+
 def _cogs_lines(amount: Decimal) -> list:
     """Dr Cost of Sales / Cr Inventory (swapped for a negative amount)."""
     if not amount:
@@ -323,7 +337,12 @@ def _sale_cost_lines(db: Session, sale: models.Sale) -> list:
         return []
     covered = sale_count_covered(db, sale)
     memo = "cost of goods sold"
-    lines = [_signed_line({"function_key": "SALE_COGS"}, cogs, "debit", memo)]
+    freebie = sale_freebie_cost(sale)
+    lines = []
+    if cogs - freebie:
+        lines.append(_signed_line({"function_key": "SALE_COGS"}, cogs - freebie, "debit", memo))
+    if freebie:
+        lines.append(_signed_line({"function_key": "INV_ADJ_FREEBIE"}, freebie, "debit", "freebie given with the sale"))
     inv = cogs - sum(covered.values(), ZERO)
     if inv:
         lines.append(_signed_line({"function_key": "SALE_INVENTORY"}, inv, "credit", memo))
@@ -473,7 +492,11 @@ def post_return(db: Session, sale: models.Sale, *, method: str = None, credit_ap
         if gross - credit_applied > 0:
             lines.append({"function_key": SALE_FUNCTION_KEYS.get(method, "SALE_CASH"), "amount": gross - credit_applied,
                           "side": "credit", "memo": f"{method or 'cash'} refund"})
-    lines.extend(_cogs_lines(sale_cogs(sale)))
+    freebie = sale_freebie_cost(sale)
+    lines.extend(_cogs_lines(sale_cogs(sale) - freebie))
+    if freebie:  # 🎁 a freebie given with the exchange: Promotions & Freebies, not Cost of Sales
+        lines.append(_signed_line({"function_key": "INV_ADJ_FREEBIE"}, freebie, "debit", "freebie given with the sale"))
+        lines.append(_signed_line({"function_key": "SALE_INVENTORY"}, freebie, "credit", "freebie given with the sale"))
     if not lines:
         return None
     label = "Refund" if sale.txn_type == "refund" else "Exchange"
@@ -653,7 +676,7 @@ def sync_sale_cogs(db: Session, sale: models.Sale, *, booked: Decimal = None, en
     the entry, or None when it was already right."""
     if not _sale_has_revenue_entry(db, sale.id):
         return None
-    should = ZERO if sale.is_voided else sale_cogs(sale)
+    should = ZERO if sale.is_voided else sale_cogs(sale) - sale_freebie_cost(sale)
     if booked is None:
         booked = booked_cogs_by_sale(db, [sale.id]).get(sale.id, ZERO)
     diff = _money(should - booked)
@@ -682,7 +705,7 @@ def sales_missing_cogs(db: Session, period_start: date = None, period_end: date 
         q = q.filter(_local_date(models.Sale.created_at).between(period_start, period_end))
     out = []
     for sale in q.order_by(models.Sale.created_at).all():
-        should = ZERO if sale.is_voided else sale_cogs(sale)
+        should = ZERO if sale.is_voided else sale_cogs(sale) - sale_freebie_cost(sale)
         have = booked.get(sale.id, ZERO)
         if _money(should - have):
             out.append((sale, have, should))

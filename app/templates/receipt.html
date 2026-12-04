@@ -313,10 +313,10 @@
         {% for l in sold_lines %}
         <tr>
           <td class="r-item">{{ l.product_name }}
-            <small>{{ l.qty|qty }} {{ l.unit_name }}{% if l.price_tier in ('markup', 'margin') %} ({{ l.price_tier|title }}){% endif %} × {{ l.unit_price|peso }}{% if l.discount and l.discount > 0 %} − {{ l.discount|peso }}{% endif %}</small>
+            <small>{{ l.qty|qty }} {{ l.unit_name }}{% if l.price_tier == 'freebie' %} — FREEBIE{% else %}{% if l.price_tier in ('markup', 'margin') %} ({{ l.price_tier|title }}){% endif %} × {{ l.unit_price|peso }}{% if l.discount and l.discount > 0 %} − {{ l.discount|peso }}{% endif %}{% endif %}</small>
           </td>
           <td class="num">{{ l.qty|qty }}</td>
-          <td class="num">{{ l.line_total|peso }}</td>
+          <td class="num">{{ 'FREE' if l.price_tier == 'freebie' else l.line_total|peso }}</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -348,10 +348,10 @@
         {% for l in sale.lines %}
         <tr>
           <td class="r-item">{{ l.product_name }}
-            <small>{{ l.qty|qty }} {{ l.unit_name }}{% if l.price_tier in ('markup', 'margin') %} ({{ l.price_tier|title }}){% endif %} × {{ l.unit_price|peso }}{% if l.discount and l.discount > 0 %} − {{ l.discount|peso }}{% endif %}</small>
+            <small>{{ l.qty|qty }} {{ l.unit_name }}{% if l.price_tier == 'freebie' %} — FREEBIE{% else %}{% if l.price_tier in ('markup', 'margin') %} ({{ l.price_tier|title }}){% endif %} × {{ l.unit_price|peso }}{% if l.discount and l.discount > 0 %} − {{ l.discount|peso }}{% endif %}{% endif %}</small>
           </td>
           <td class="num">{{ l.qty|qty }}</td>
-          <td class="num">{{ l.line_total|peso }}</td>
+          <td class="num">{{ 'FREE' if l.price_tier == 'freebie' else l.line_total|peso }}</td>
         </tr>
         {% endfor %}
       </tbody>

@@ -737,6 +737,11 @@ input.line-cost, input.line-total { width: 160px; padding: 10px 12px; font-size:
 
 /* ---------- Discount type toggle ---------- */
 .disc-cell { display: inline-flex; align-items: center; gap: 4px; justify-content: flex-end; }
+/* 🎁 Freebie on a POS cart line (given free with the purchase) */
+.freebie-btn { font-size: 17px; opacity: .35; margin-right: 6px; filter: grayscale(1); }
+.freebie-btn:hover { opacity: .8; filter: none; }
+.freebie-btn.on { opacity: 1; filter: none; }
+.freebie-tag { display: inline-block; padding: 6px 12px; border-radius: 999px; background: var(--warn-tint); color: var(--warn); font-weight: 800; font-size: 13px; letter-spacing: .03em; white-space: nowrap; }
 .disc-toggle {
   width: 26px; height: 30px; flex: none; border: 1px solid var(--line-2); background: var(--surface-2);
   border-radius: 7px; font-size: 13px; font-weight: 700; color: var(--brand-600); cursor: pointer;

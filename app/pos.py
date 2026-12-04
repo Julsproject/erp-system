@@ -1099,6 +1099,10 @@ def _finalize_sale(db: Session, user, *, invoice_no, customer_name, vat_applied,
         unit_price = _dec(ln.get("unit_price"))
         factor = _resolve_unit_factor(product, ln.get("unit_name"), _dec(ln.get("factor"), "1"))
         discount = _dec(ln.get("discount"))
+        if (ln.get("tier") or "") == "freebie":
+            # 🎁 Freebie given with the purchase: always ₱0. Its cost goes to
+            # Promotions & Freebies, not Cost of Sales (accounting._sale_cost_lines).
+            unit_price = discount = Decimal("0")
         is_vat = vat_applied  # VAT is a whole-transaction toggle
 
         line_total = qty * unit_price - discount
@@ -2005,6 +2009,8 @@ def pos_exchange(data: dict, db: Session = Depends(get_db), user=Depends(get_cur
         unit_price = _dec(ln.get("unit_price"))
         factor = _dec(ln.get("factor"), "1")
         discount = _dec(ln.get("discount"))
+        if (ln.get("tier") or "") == "freebie":   # 🎁 always ₱0 — see _finalize_sale
+            unit_price = discount = Decimal("0")
         is_vat = vat_applied   # per-line flag for reporting; see below for the actual VAT charged
         lt = qty * unit_price - discount
         if lt < 0:

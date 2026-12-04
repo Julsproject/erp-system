@@ -524,12 +524,19 @@ let searchTimer = null;
 
 // discount helpers (each line: {discount, discType})
 function lineDiscAmt(line) {
+  if (line.freebie) return 0;
   const gross = line.qty * line.product.units[line.unitIndex].price;
   return line.discType === 'pct' ? gross * (line.discount || 0) / 100 : (line.discount || 0);
 }
 function lineTotalOf(line) {
+  if (line.freebie) return 0;
   return Math.max(line.qty * line.product.units[line.unitIndex].price - lineDiscAmt(line), 0);
 }
+// 🎁 Freebie: the line is given free with the purchase — ₱0 on the receipt,
+// saved with tier "freebie" so its cost goes to Promotions & Freebies.
+function lineUnitPrice(line) { return line.freebie ? 0 : line.product.units[line.unitIndex].price; }
+function lineTier(line) { return line.freebie ? 'freebie' : (line.product.units[line.unitIndex].tier || ''); }
+function toggleFreebie(i) { cart[i].freebie = !cart[i].freebie; renderCart(); }
 function overallDiscAmt(subtotal) {
   const v = parseFloat(document.getElementById('overallDiscount').value) || 0;
   return overallDiscType === 'pct' ? subtotal * v / 100 : v;
@@ -937,13 +944,17 @@ function renderCart() {
       '<td>' + (line.customPrice ? escapeHtml(unit.name) : '<select class="cart-unit" onchange="setUnit(' + i + ', this.value)">' + opts + '</select>') + '</td>' +
       '<td class="num"><input class="cart-qty' + (over || fractionalCountedLine(line) ? ' over' : '') + '" type="text" inputmode="decimal" autocomplete="off" value="' + fmtQtyInput(line) + '" oninput="setQty(' + i + ', this.value)" onblur="normalizeQty(' + i + ', this)">' +
         quarterNote(line) + '</td>' +
-      '<td class="num"><input class="cart-price" type="number" step="0.01" min="0" value="' + unit.price.toFixed(2) + '" oninput="setCustomPrice(' + i + ', this.value)">' +
-        (canSetPrice(line) ? '<button type="button" class="btn-link set-price-btn" style="display:' + (priceChanged(line) ? 'block' : 'none') +
-          ';font-size:11.5px;margin:3px 0 0 auto;white-space:nowrap;" onclick="saveAsSellingPrice(' + i + ')" title="Use this price from now on">★ Set as new price</button>' : '') +
-      '</td>' +
-      '<td class="num"><div class="disc-cell"><button type="button" class="disc-toggle" onclick="toggleLineDiscType(' + i + ')">' + (line.discType === 'pct' ? '%' : '₱') + '</button><input class="cart-disc" type="number" step="0.01" min="0" value="' + line.discount + '" oninput="setDisc(' + i + ', this.value)"></div></td>' +
+      (line.freebie
+        ? '<td class="num" colspan="2"><span class="freebie-tag" title="Given free with this purchase — its cost goes to Promotions &amp; Freebies">🎁 FREEBIE</span></td>'
+        : '<td class="num"><input class="cart-price" type="number" step="0.01" min="0" value="' + unit.price.toFixed(2) + '" oninput="setCustomPrice(' + i + ', this.value)">' +
+          (canSetPrice(line) ? '<button type="button" class="btn-link set-price-btn" style="display:' + (priceChanged(line) ? 'block' : 'none') +
+            ';font-size:11.5px;margin:3px 0 0 auto;white-space:nowrap;" onclick="saveAsSellingPrice(' + i + ')" title="Use this price from now on">★ Set as new price</button>' : '') +
+          '</td>' +
+          '<td class="num"><div class="disc-cell"><button type="button" class="disc-toggle" onclick="toggleLineDiscType(' + i + ')">' + (line.discType === 'pct' ? '%' : '₱') + '</button><input class="cart-disc" type="number" step="0.01" min="0" value="' + line.discount + '" oninput="setDisc(' + i + ', this.value)"></div></td>') +
       '<td class="num strong">' + peso(total) + '</td>' +
-      '<td><button class="btn-link danger" onclick="removeLine(' + i + ')">✕</button></td>';
+      '<td style="white-space:nowrap;"><button type="button" class="btn-link freebie-btn' + (line.freebie ? ' on' : '') + '" onclick="toggleFreebie(' + i + ')" title="' +
+        (line.freebie ? 'Charge for this item again' : 'Give this item free with the purchase (₱0)') + '">🎁</button>' +
+        '<button class="btn-link danger" onclick="removeLine(' + i + ')">✕</button></td>';
     body.appendChild(tr);
   });
   computeTotals();
@@ -1763,8 +1774,8 @@ async function checkout() {
       lines: cart.map(line => {
         const unit = line.product.units[line.unitIndex];
         return { product_id: line.product.id, unit_name: unit.name, factor: unit.factor,
-                 qty: line.qty, unit_price: unit.price, discount: lineDiscAmt(line),
-                 tier: unit.tier || '' };
+                 qty: line.qty, unit_price: lineUnitPrice(line), discount: lineDiscAmt(line),
+                 tier: lineTier(line) };
       })
     };
     // A backdated sale for an item a Stock Count already physically counted
@@ -1867,7 +1878,7 @@ async function checkout() {
   const new_lines = cart.map(line => {
     const u = line.product.units[line.unitIndex];
     return { product_id: line.product.id, name: line.product.name, unit_name: u.name, factor: u.factor,
-             qty: line.qty, unit_price: u.price, discount: lineDiscAmt(line), is_vat: line.product.is_vat, tier: u.tier || '' };
+             qty: line.qty, unit_price: lineUnitPrice(line), discount: lineDiscAmt(line), is_vat: line.product.is_vat, tier: lineTier(line) };
   });
   const payload = {
     sale_id: returnSale ? returnSale.sale_id : null,
