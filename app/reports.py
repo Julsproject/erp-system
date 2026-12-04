@@ -667,6 +667,121 @@ def price_overrides(
     )
 
 
+def _discount_rows(db: Session, period_start: date, period_end: date) -> list:
+    """Every non-voided sale in the period that gave a discount — on an item
+    line (SaleLine.discount) or on the whole sale (Sale.discount_total) —
+    newest first. A freebie is not a discount (its price is ₱0, no discount
+    typed), so it doesn't show here."""
+    line_disc = (
+        db.query(models.SaleLine.sale_id)
+        .filter(models.SaleLine.discount != 0)
+    )
+    sales = (
+        db.query(models.Sale)
+        .filter(models.Sale.is_voided.is_(False),
+                _local_date(models.Sale.created_at).between(period_start, period_end),
+                (models.Sale.discount_total != 0) | models.Sale.id.in_(line_disc))
+        .order_by(models.Sale.created_at.desc(), models.Sale.id.desc())
+        .all()
+    )
+    rows = []
+    for s in sales:
+        items = [ln for ln in s.lines if (ln.discount or 0) != 0]
+        line_total = sum((Decimal(str(ln.discount)) for ln in items), ZERO)
+        sale_disc = Decimal(str(s.discount_total or 0))
+        rows.append({
+            "sale": s, "disc_lines": items, "line_disc": line_total, "sale_disc": sale_disc,
+            "total": line_total + sale_disc,
+            "customer": (s.customer.name if s.customer else None) or s.customer_name or "Walk-in",
+        })
+    return rows
+
+
+def _discount_by_customer(rows: list) -> list:
+    out = {}
+    for r in rows:
+        g = out.setdefault(r["customer"], {"customer": r["customer"], "count": 0, "total": ZERO})
+        g["count"] += 1
+        g["total"] += r["total"]
+    return sorted(out.values(), key=lambda g: g["total"], reverse=True)
+
+
+@router.get("/reports/discounts", response_class=HTMLResponse)
+def discounts_report(
+    request: Request, days: int = 30, date_from: str = "", date_to: str = "",
+    db: Session = Depends(get_db), user=Depends(get_current_user),
+):
+    if not user:
+        return RedirectResponse("/login", status_code=302)
+    if not is_staff(user):
+        return RedirectResponse("/pos", status_code=302)
+    period_start, period_end, custom = _resolve_period(days, date_from, date_to)
+    rows = _discount_rows(db, period_start, period_end)
+    return templates.TemplateResponse(
+        "reports/discounts.html",
+        {
+            "request": request, "app_name": request.app.title, "user": user,
+            "days": days, "date_from": date_from, "date_to": date_to,
+            "period_start": period_start, "period_end": period_end, "custom": custom,
+            "rows": rows, "by_customer": _discount_by_customer(rows),
+            "line_total": sum((r["line_disc"] for r in rows), ZERO),
+            "sale_total": sum((r["sale_disc"] for r in rows), ZERO),
+            "grand_total": sum((r["total"] for r in rows), ZERO),
+        },
+    )
+
+
+@router.get("/reports/discounts/export")
+def export_discounts(
+    days: int = 30, date_from: str = "", date_to: str = "",
+    db: Session = Depends(get_db), user=Depends(get_current_user),
+):
+    if not user:
+        return RedirectResponse("/login", status_code=302)
+    if not is_staff(user):
+        return RedirectResponse("/pos", status_code=302)
+    period_start, period_end, _ = _resolve_period(days, date_from, date_to)
+    rows = _discount_rows(db, period_start, period_end)
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Discounts"
+    ws.append(["Date", "Receipt", "Customer", "Cashier", "Discounted items",
+               "Item discounts", "Whole-sale discount", "Total discount", "Sale total"])
+    header_fill = PatternFill("solid", fgColor="1F6FEB")
+    for cell in ws[1]:
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = header_fill
+    for r in rows:
+        s = r["sale"]
+        ws.append([
+            s.created_at.strftime("%Y-%m-%d") if s.created_at else "",
+            f"{s.receipt_type or ''} {s.invoice_no}".strip(),
+            r["customer"],
+            (s.cashier.full_name or s.cashier.username) if s.cashier else "",
+            "; ".join(f"{ln.product_name} (-{float(ln.discount):,.2f})" for ln in r["disc_lines"]),
+            float(r["line_disc"]), float(r["sale_disc"]), float(r["total"]), float(s.total or 0),
+        ])
+    ws.append([])
+    ws.append(["", "", "", "", "TOTAL",
+               float(sum((r["line_disc"] for r in rows), ZERO)),
+               float(sum((r["sale_disc"] for r in rows), ZERO)),
+               float(sum((r["total"] for r in rows), ZERO)), ""])
+    ws[ws.max_row][4].font = Font(bold=True)
+    for i, width in enumerate([12, 16, 28, 16, 50, 14, 18, 14, 14], start=1):
+        ws.column_dimensions[get_column_letter(i)].width = width
+    ws.freeze_panes = "A2"
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    filename = f"discounts_{period_start.isoformat()}_{period_end.isoformat()}.xlsx"
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
 POS_PRICE_SUMMARY = "% from POS:%"   # pos.pos_set_price writes "... from POS: ₱old → ₱new per unit"
 
 

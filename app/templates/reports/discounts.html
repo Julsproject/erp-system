@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}Discounts · {{ app_name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="page-title">Discounts</h1>
+    <p class="muted">{{ period_start.strftime('%b %d, %Y') }} – {{ period_end.strftime('%b %d, %Y') }} · every sale that gave a discount, on an item or on the whole sale</p>
+  </div>
+  <div style="display:flex;gap:10px;align-items:center;">
+    {% set pp_url = "/reports/discounts" %}{% set pp_keep = {} %}{% include "_period_picker.html" %}
+    <a class="btn-secondary" href="/reports/discounts/export?{{ ('date_from=' ~ date_from ~ '&date_to=' ~ date_to) if custom else ('days=' ~ days) }}">⬇ Download Excel</a>
+  </div>
+</div>
+
+<div class="stat-row">
+  <div class="mini-stat"><span class="mini-num neg">{{ grand_total|peso }}</span><span>Total discounts ({{ rows|length }} sale{{ 's' if rows|length != 1 }})</span></div>
+  <div class="mini-stat"><span class="mini-num">{{ line_total|peso }}</span><span>On items</span></div>
+  <div class="mini-stat"><span class="mini-num">{{ sale_total|peso }}</span><span>On the whole sale</span></div>
+</div>
+
+<div class="table-wrap">
+  <table class="grid">
+    <thead>
+      <tr>
+        <th>Date</th><th>Receipt</th><th>Customer</th><th>Cashier</th><th>Discounted items</th>
+        <th class="num">On items</th><th class="num">Whole sale</th><th class="num">Total discount</th><th class="num">Sale total</th><th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in rows %}
+      <tr>
+        <td>{{ r.sale.created_at.strftime('%b %d, %Y') if r.sale.created_at else '' }}</td>
+        <td class="strong">{{ r.sale.receipt_type or '' }} {{ r.sale.invoice_no }}</td>
+        <td>{{ r.customer }}</td>
+        <td>{{ (r.sale.cashier.full_name or r.sale.cashier.username) if r.sale.cashier else '—' }}</td>
+        <td style="font-size:12.5px;">
+          {% for ln in r.disc_lines %}<div>{{ ln.product_name }} <span class="muted">({{ ln.qty|qty }} {{ ln.unit_name or '' }}) −{{ ln.discount|peso }}</span></div>{% endfor %}
+          {% if not r.disc_lines %}<span class="muted">—</span>{% endif %}
+        </td>
+        <td class="num">{{ r.line_disc|peso if r.line_disc else '' }}</td>
+        <td class="num">{{ r.sale_disc|peso if r.sale_disc else '' }}</td>
+        <td class="num strong neg">{{ r.total|peso }}</td>
+        <td class="num muted">{{ r.sale.total|peso }}</td>
+        <td class="row-actions"><a class="btn-link" href="/pos/receipt/{{ r.sale.id }}?back={{ back_here() }}">Receipt</a></td>
+      </tr>
+      {% else %}
+      <tr><td colspan="10" class="empty">No discounts in this period.</td></tr>
+      {% endfor %}
+    </tbody>
+    {% if rows %}
+    <tfoot>
+      <tr>
+        <td colspan="5" class="strong">Total</td>
+        <td class="num strong">{{ line_total|peso }}</td>
+        <td class="num strong">{{ sale_total|peso }}</td>
+        <td class="num strong neg">{{ grand_total|peso }}</td>
+        <td colspan="2"></td>
+      </tr>
+    </tfoot>
+    {% endif %}
+  </table>
+</div>
+
+{% if by_customer %}
+<h3 style="margin-top:22px;">By customer</h3>
+<div class="table-wrap" style="max-width:560px;">
+  <table class="grid">
+    <thead><tr><th>Customer</th><th class="num">Sales</th><th class="num">Total discount</th></tr></thead>
+    <tbody>
+      {% for g in by_customer %}
+      <tr><td>{{ g.customer }}</td><td class="num">{{ g.count }}</td><td class="num neg">{{ g.total|peso }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+<p class="muted" style="margin-top:14px;font-size:12.5px;">
+  Voided sales are left out. A 🎁 freebie isn't a discount (it's charged ₱0), so it isn't listed here; its cost goes to Promotions &amp; Freebies.
+</p>
+{% endblock %}
