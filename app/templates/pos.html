@@ -385,7 +385,31 @@
       </div>
 
       <div id="retFullPay">
-        <label class="pay-full-method" id="retPayWrap" style="display:none;">Mode
+        <!-- Same "Paid now / Pay later" buttons as a normal sale; the hidden
+             #retMethod select stays the source of truth (checkout reads it). -->
+        <div id="retPayWrap" style="display:none;flex-direction:column;">
+        <div class="pay-full-method">Mode</div>
+        <div class="method-picker" id="retMethodPicker">
+          <div class="method-group" id="retMgPaid" onmousedown="if (!this.classList.contains('active')) pickRetMethod(document.getElementById('retPaidMethodSel').value)">
+            <div class="mg-title">Paid now</div>
+            <select id="retPaidMethodSel" class="mg-select" onchange="pickRetMethod(this.value)" onfocus="if (!document.getElementById('retMgPaid').classList.contains('active')) pickRetMethod(this.value)">
+              <option value="cash">Cash</option>
+              <option value="gcash">GCash</option>
+              <option value="bank_transfer">Bank Transfer</option>
+              <option value="maya">Maya</option>
+              <option value="other_ewallet">Other E-Wallet</option>
+            </select>
+          </div>
+          <div class="method-group" id="retMgLater" onclick="if (!this.classList.contains('active') && !event.target.closest('button')) pickRetMethod('receivable')">
+            <div class="mg-title">Pay later</div>
+            <div class="mg-btns">
+              <button type="button" class="method-btn method-credit" id="retCreditBtn" data-method="receivable" onclick="pickRetMethod('receivable')" title="Customer pays the balance later — goes to their credit (Collection)">Credit</button>
+              <button type="button" class="method-btn method-cheque" data-method="cheque" onclick="pickRetMethod('cheque')">Cheque</button>
+            </div>
+          </div>
+        </div>
+        </div>
+        <label class="pay-full-method" style="display:none;">Mode
           <select id="retMethod" onchange="onRetMethodChange()">
             <option value="cash">Cash</option>
             <option value="bank_transfer">Bank Transfer</option>
@@ -755,6 +779,27 @@ function syncFullMethodUI() {
 }
 
 function onRetMethodChange() { computeTotals(); }
+function pickRetMethod(m) {
+  if (m === 'receivable' && document.getElementById('retMethodReceivableOpt').disabled) return;
+  document.getElementById('retMethod').value = m;
+  onRetMethodChange();
+}
+// Exchange/return payment buttons, kept in step with the hidden #retMethod
+// (run at the end of computeTotals' return branch). Credit only works when the
+// customer still owes on the exchange, so it's greyed out otherwise.
+function syncRetMethodUI() {
+  const method = document.getElementById('retMethod').value;
+  const later = method === 'receivable' || method === 'cheque';
+  document.getElementById('retMgPaid').classList.toggle('active', !later);
+  document.getElementById('retMgLater').classList.toggle('active', later);
+  if (!later) document.getElementById('retPaidMethodSel').value = method;
+  document.querySelectorAll('#retMethodPicker .method-btn').forEach(b => b.classList.toggle('active', b.dataset.method === method));
+  const creditOff = document.getElementById('retMethodReceivableOpt').disabled;
+  const creditBtn = document.getElementById('retCreditBtn');
+  creditBtn.disabled = creditOff;
+  creditBtn.style.opacity = creditOff ? '0.4' : '';
+  creditBtn.title = creditOff ? 'Nothing for the customer to owe — this exchange is a refund' : 'Customer pays the balance later — goes to their credit (Collection)';
+}
 
 let retPaymentMode = 'full';   // 'full' | 'split' (split is a notice for now — see returnPayBlock)
 function setRetPaymentMode(m) {
@@ -1589,6 +1634,7 @@ function computeTotals() {
         payWrap.style.display = 'none';
       }
     }
+    syncRetMethodUI();
     if (retPaymentMode === 'split') { ok = false; warn = 'Switch back to Full to pick a payment method.'; }
     const w = document.getElementById('payWarn');
     if (warn) { w.textContent = warn; w.style.display = 'block'; } else { w.style.display = 'none'; }

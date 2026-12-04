@@ -854,7 +854,7 @@ input.line-cost, input.line-total { width: 160px; padding: 10px 12px; font-size:
 .method-picker { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 10px; margin-bottom: 10px; }
 .method-group { display: flex; align-items: center; gap: 8px; padding: 5px 6px 5px 10px; border: 1.5px solid var(--line-2); border-radius: var(--radius-sm); background: var(--surface); cursor: pointer; opacity: .75; transition: border-color .15s, background .15s, opacity .15s; }
 .method-group.active { opacity: 1; border-color: var(--brand); background: var(--brand-tint); box-shadow: 0 0 0 3px rgba(79,70,229,.14); }
-#mgLater.active { border-color: var(--warn); background: var(--warn-tint); box-shadow: 0 0 0 3px rgba(217,119,6,.16); }
+#mgLater.active, #retMgLater.active { border-color: var(--warn); background: var(--warn-tint); box-shadow: 0 0 0 3px rgba(217,119,6,.16); }
 .mg-title { flex: none; font-size: 10.5px; line-height: 1.15; width: 44px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 .method-group .mg-select { flex: 1; min-width: 0; padding: 4px 8px; border: 1.5px solid var(--line-2); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font-size: 18px; font-weight: 800; cursor: pointer; }
 .mg-btns { flex: 1; min-width: 0; display: grid; grid-template-columns: 3fr 2fr; gap: 4px; }
