@@ -24,10 +24,13 @@
     .r-store { font-size:17px; font-weight:800; letter-spacing:-.01em; }
 
     /* ---- Header: thermal layout — centered, stacked ---- */
-    .r-head-thermal { text-align:center; border-bottom:1px dashed var(--line); padding-bottom:10px; margin-bottom:10px; }
-    .r-head-thermal .r-store { font-size:15px; }
-    .r-head-thermal .r-doc-type { margin-top:6px; font-size:12px; }
-    .r-head-thermal .r-meta-line { text-align:center; }
+    /* Store name and document title big; the address/contact/TIN and
+       invoice/date lines small and tight so the header stays short. */
+    .r-head-thermal { text-align:center; border-bottom:1px dashed var(--line); padding-bottom:6px; margin-bottom:8px; }
+    .r-head-thermal .r-store { font-size:20px; line-height:1.15; }
+    .r-head-thermal .r-sub { font-size:10.5px; line-height:1.3; margin-top:0; }
+    .r-head-thermal .r-doc-type { margin:4px 0 1px; font-size:16px; }
+    .r-head-thermal .r-meta-line { text-align:center; font-size:11px; margin-top:0; }
 
     .r-sub { color:var(--muted); font-size:12px; margin-top:2px; }
     .r-billto { font-size:12.5px; color:var(--muted); margin-bottom:12px; }
@@ -96,6 +99,7 @@
        box left open are screen-only — keep them off the printed receipt. */
     @media print {
       a[onclick^="showEdit"], [id^="edit"][id$="Form"] { display:none !important; }
+      .r-cashier { display:none !important; }   /* cashier & encoded-by show on screen only */
     }
   </style>
 </head>
@@ -108,13 +112,11 @@
     <div class="r-head-thermal">
       <div class="r-store">{{ biz.business_name or app_name }}</div>
       {% if biz.receipt_address %}<div class="r-sub">{{ biz.receipt_address }}</div>{% endif %}
-      {% if biz.receipt_contact %}<div class="r-sub">{{ biz.receipt_contact }}</div>{% endif %}
-      {% if biz.receipt_tin %}<div class="r-sub">TIN: {{ biz.receipt_tin }}</div>{% endif %}
+      {% if biz.receipt_contact or biz.receipt_tin %}<div class="r-sub">{{ biz.receipt_contact or '' }}{% if biz.receipt_contact and biz.receipt_tin %} · {% endif %}{% if biz.receipt_tin %}TIN: {{ biz.receipt_tin }}{% endif %}</div>{% endif %}
       <div class="r-doc-type">{{ doc_label }}</div>
-      <div class="r-meta-line">Invoice: <b>{{ display_invoice }}</b></div>
-      <div class="r-meta-line">{{ sale.created_at.strftime('%b %d, %Y %I:%M %p') if sale.created_at else '' }}</div>
-      <div class="r-meta-line">Cashier: <b>{{ sale.cashier.full_name or sale.cashier.username if sale.cashier else '—' }}</b></div>
-      {% if sale.encoded_by %}<div class="r-meta-line">Encoded by: <b>{{ sale.encoded_by.name }}</b></div>{% endif %}
+      <div class="r-meta-line">Invoice: <b>{{ display_invoice }}</b>{% if sale.created_at %} · {{ sale.created_at.strftime('%b %d, %Y %I:%M %p') }}{% endif %}</div>
+      <div class="r-meta-line r-cashier">Cashier: <b>{{ sale.cashier.full_name or sale.cashier.username if sale.cashier else '—' }}</b></div>
+      {% if sale.encoded_by %}<div class="r-meta-line r-cashier">Encoded by: <b>{{ sale.encoded_by.name }}</b></div>{% endif %}
     </div>
     {% else %}
     <div class="r-head-2col">
@@ -122,8 +124,8 @@
         <div class="r-doc-type">{{ doc_label }}</div>
         <div class="r-meta-line">Invoice #: <b>{{ display_invoice }}</b>{% if can_edit_invoice and not sale.is_voided %} <a href="#" onclick="showEditInvoice(event)" style="font-size:11px;">✎ edit</a>{% endif %}</div>
         <div class="r-meta-line">Date: <b>{{ sale.created_at.strftime('%b %d, %Y %I:%M %p') if sale.created_at else '' }}</b>{% if can_edit_date and not sale.is_voided %} <a href="#" onclick="showEditDate(event)" style="font-size:11px;">✎ edit</a>{% endif %}</div>
-        <div class="r-meta-line">Cashier: <b>{{ sale.cashier.full_name or sale.cashier.username if sale.cashier else '—' }}</b></div>
-        {% if sale.encoded_by %}<div class="r-meta-line">Encoded by: <b>{{ sale.encoded_by.name }}</b></div>{% endif %}
+        <div class="r-meta-line r-cashier">Cashier: <b>{{ sale.cashier.full_name or sale.cashier.username if sale.cashier else '—' }}</b></div>
+        {% if sale.encoded_by %}<div class="r-meta-line r-cashier">Encoded by: <b>{{ sale.encoded_by.name }}</b></div>{% endif %}
       </div>
       <div class="r-head-right">
         <div class="r-store">{{ biz.business_name or app_name }}</div>
