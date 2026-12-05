@@ -130,6 +130,14 @@ h1, h2, h3 { letter-spacing: -0.01em; }
 .nav-toggle-input { display: none; }
 
 .nav { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; flex: 1; min-height: 0; overflow-y: auto; }
+/* The menu's scrollbar stays hidden (the wheel still scrolls it); a thin,
+   dark one shows only while the mouse is over the menu. */
+.nav { scrollbar-width: none; }
+.nav::-webkit-scrollbar { width: 0; background: transparent; }
+.nav:hover { scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+.nav:hover::-webkit-scrollbar { width: 6px; }
+.nav:hover::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 6px; }
+.nav:hover::-webkit-scrollbar-track { background: transparent; }
 .nav-label { font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .07em; color: var(--faint); padding: 12px 10px 5px; }
 .nav-item {
   display: flex; align-items: center; gap: 10px;
