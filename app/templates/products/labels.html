@@ -41,6 +41,23 @@
     .pick input { width:15px; height:15px; cursor:pointer; }
     .label.skip { opacity:.35; }
     .label.skip .pick { opacity:1; }
+    .label > .lab-x { position:absolute; top:2px; right:4px; width:22px; height:22px; border:none; border-radius:6px; background:none;
+                      color:#b91c1c; font-size:14px; line-height:22px; padding:0; cursor:pointer; }
+    .label > .lab-x:hover { background:#fee2e2; }
+    .label > .grip { position:absolute; top:2px; right:30px; font-size:18px; line-height:1; color:#94a3b8; cursor:grab; padding:2px 4px; user-select:none; }
+    .label > .grip:hover { color:#4f46e5; }
+    .toolbar .btn-clear { color:#b91c1c; border-color:#fecaca; }
+    .saved { max-width:900px; margin:0 auto 14px; background:#fff; border:2px solid #0f766e; border-radius:12px; padding:12px 14px; }
+    .saved table { width:100%; border-collapse:collapse; font-size:13px; }
+    .saved th { text-align:left; color:#64748b; font-weight:600; padding:4px 6px; border-bottom:1px solid #e2e8f0; }
+    .saved td { padding:6px; border-bottom:1px solid #f1f5f9; }
+    .saved td.n { font-weight:600; color:#0f172a; }
+    .saved .s-open { padding:4px 12px; border:none; border-radius:6px; background:#0f766e; color:#fff; font-weight:600; cursor:pointer; }
+    .saved .s-del { border:none; background:none; color:#b91c1c; font-size:14px; cursor:pointer; border-radius:6px; padding:2px 6px; }
+    .saved .s-del:hover { background:#fee2e2; }
+    .saved .s-empty { color:#64748b; font-size:13px; margin:4px 0; }
+    .saved tr.cur td { background:#f0fdfa; }
+    .label.dragging { opacity:.4; outline:2px dashed #4f46e5; }
     .pick-all { display:flex; gap:4px; align-items:center; font-size:14px; color:#334155; cursor:pointer; white-space:nowrap; }
     .pick-all input { width:16px; height:16px; }
     .toolbar .btn-add { background:#fff; color:#4f46e5; border:1px solid #c7d2fe; }
@@ -86,10 +103,17 @@
     .additem-box .bcm-results { position:absolute; z-index:5; left:0; right:0; top:100%; margin-top:4px; background:#fff; border-radius:10px; box-shadow:0 8px 24px rgba(15,23,42,.15); }
     .additem-box .bcm-results:empty { display:none; }
     .additem .bcm-msg { flex-basis:100%; margin-top:0; min-height:0; }
+    .additem-box .bcm-results { max-height:360px; overflow:auto; }
+    .bcm-results li .tick { width:16px; flex:0 0 16px; color:#4f46e5; font-weight:700; }
+    .bcm-results li.added { background:#f0fdf4; }
+    .bcm-results li.added .tick { color:#15803d; }
+    .bcm-results li.head { cursor:default; color:#64748b; font-size:12px; position:sticky; top:0; background:#fff; z-index:1; }
+    .bcm-results li.head:hover { background:#fff; border-color:transparent; }
+    .bcm-results .addall { margin-left:auto; border:none; border-radius:8px; background:#4f46e5; color:#fff; font-weight:600; font-size:12px; padding:5px 10px; cursor:pointer; }
     .label.flash { outline:3px solid #22c55e; outline-offset:1px; transition:outline-color .3s; }
     @media print {
       html, body { background:#fff; margin:0; padding:0; }
-      .toolbar, .bcm, .additem, .bc-edit, .cust-edit, .empty-hint, .pick { display:none !important; }
+      .toolbar, .bcm, .saved, .additem, .bc-edit, .cust-edit, .empty-hint, .pick, .label > .grip, .label > .lab-x { display:none !important; }
       .label.flash { outline:none; }
       .label.skip { display:none !important; }
       .label img[hidden] { display:none !important; }
@@ -146,7 +170,12 @@
     }
   </style>
 </head>
-<body>
+{# Server values for the JavaScript below, kept on the body tag (not inside
+   the script) so the editor reads the script as plain JavaScript. #}
+<body data-back="{{ back }}"
+      data-biz="{{ business_info().business_name or app_name }}"
+      data-start-custom="{{ '1' if start_custom else '' }}"
+      data-start-bcmode="{{ '1' if start_bcmode else '' }}">
   <div class="toolbar">
     <a href="{{ back }}">← Back to inventory</a>
     <div class="actions">
@@ -163,6 +192,9 @@
       <button type="button" class="btn-add" onclick="addCustomLabel()">＋ Custom label</button>
       <label class="pick-all"><input type="checkbox" id="pickAll" checked> All</label>
       <button type="button" class="btn-add" id="pricelistBtn" onclick="openPricelist()" title="Ticked items as an A4 price list for a binder">📄 A4 price list</button>
+      <button type="button" class="btn-add" onclick="saveLabelSet()" title="Keep these labels under a name, to open again later">💾 Save</button>
+      <button type="button" class="btn-add" id="savedBtn" onclick="toggleSaved()" title="Open a list you saved before">📂 Saved</button>
+      <button type="button" class="btn-add btn-clear" onclick="clearAllLabels()" title="Remove every label from this page">Clear all</button>
       <button onclick="printPicked()" id="printBtn">🖨 Print labels</button>
     </div>
   </div>
@@ -184,6 +216,19 @@
     </div>
     <div class="bcm-msg" id="bcmMsg"></div>
     <ul class="bcm-results" id="bcmResults"></ul>
+  </div>
+  {# 📂 Saved: label lists kept with 💾 Save. Open puts that list back on the page. #}
+  <div class="saved" id="savedPanel" hidden>
+    <div class="bcm-head">
+      <strong>📂 Saved label lists</strong>
+      <span>Open puts the list back on this page (same order, same ticks). Saving again with the same name updates it.</span>
+      <button type="button" class="bcm-close" onclick="toggleSaved()">Close</button>
+    </div>
+    <p class="s-empty" id="savedEmpty">Loading…</p>
+    <table id="savedTable" hidden>
+      <thead><tr><th>Name</th><th>Labels</th><th>Saved</th><th>By</th><th></th><th></th></tr></thead>
+      <tbody id="savedBody"></tbody>
+    </table>
   </div>
   <div class="sheet">
     {# Add an item's label: type its name, or scan a barcode it already has. #}
@@ -214,7 +259,7 @@
       </div>
       {% endfor %}
     </div>
-    <p class="empty-hint" id="emptyHint"{% if labels %} hidden{% endif %}>No labels yet — type an item name (or scan its barcode) in <b>＋ Add item</b> above.<br>
+    <p class="empty-hint" id="emptyHint" hidden>No labels yet — type an item name (or scan its barcode) in <b>＋ Add item</b> above.<br>
       New barcode for an item? Use <b>▦ Barcode mode</b>. Not an inventory item? Use <b>＋ Custom label</b>.</p>
   </div>
 
@@ -271,7 +316,8 @@
       var n = parseFloat(String(v).replace(/[₱,\s]/g, ''));
       return isNaN(n) ? '' : '₱' + n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     }
-    function addCustomLabel() {
+    // data (optional) = a custom label brought back after a refresh
+    function addCustomLabel(data) {
       var node = document.getElementById('customTpl').content.firstElementChild.cloneNode(true);
       document.querySelector('.label-grid').appendChild(node);
       document.getElementById('emptyHint').hidden = true;
@@ -314,7 +360,16 @@
         node.remove();
         document.getElementById('emptyHint').hidden = !!document.querySelector('.label-grid .label');
       });
-      $('.c-name').focus();
+      if (data) {
+        $('.c-name').value = data.name || ''; $('.c-price').value = data.price || '';
+        $('.c-unit').value = data.unit || ''; $('.c-code').value = data.code || '';
+        $('.c-copies').value = data.copies || 1;
+        if (data.on === false) node.querySelector('.pick input').checked = false;
+        render(); drawBarcode();
+      } else {
+        $('.c-name').focus();
+      }
+      return node;
     }
 
     // Print N copies of a custom label: add temporary copies just for the print.
@@ -359,6 +414,56 @@
     // the grid changes when custom labels are added/removed
     new MutationObserver(refreshPicks).observe(document.querySelector('.label-grid'), { childList: true });
 
+    // ---- Drag ⠿ (top-right of each label) to change the print order ----
+    (function () {
+      var grid = document.querySelector('.label-grid'), dragging = null;
+      function addGrip(lab) {
+        if (!lab.classList || !lab.classList.contains('label') || lab.querySelector(':scope > .grip')) return;
+        var g = document.createElement('span');
+        g.className = 'grip'; g.textContent = '⠿'; g.title = 'Drag to move this label';
+        // only the handle starts a drag, so typing in the boxes still works
+        g.addEventListener('mousedown', function () { lab.draggable = true; });
+        g.addEventListener('touchstart', function () { lab.draggable = true; }, { passive: true });
+        lab.appendChild(g);
+        // ✕ top-right: take this label off the page
+        var x = document.createElement('button');
+        x.type = 'button'; x.className = 'lab-x'; x.textContent = '✕'; x.title = 'Remove this label';
+        x.addEventListener('click', function () {
+          lab.remove();
+          document.getElementById('emptyHint').hidden = !!grid.querySelector(':scope > .label');
+          refreshPicks(); updatePricelistBtn();
+        });
+        lab.appendChild(x);
+        lab.addEventListener('dragstart', function (e) {
+          if (!lab.draggable) { e.preventDefault(); return; }
+          dragging = lab; lab.classList.add('dragging');
+          e.dataTransfer.effectAllowed = 'move';
+          try { e.dataTransfer.setData('text/plain', ''); } catch (err) {}
+        });
+        lab.addEventListener('dragend', function () {
+          lab.classList.remove('dragging'); lab.draggable = false; dragging = null;
+          refreshPicks();
+        });
+      }
+      grid.addEventListener('dragover', function (e) {
+        if (!dragging) return;
+        e.preventDefault();
+        var over = e.target.closest ? e.target.closest('.label-grid > .label') : null;
+        if (!over || over === dragging) return;
+        var r = over.getBoundingClientRect();
+        // labels sit in rows: left half → before it, right half → after it
+        grid.insertBefore(dragging, e.clientX > r.left + r.width / 2 ? over.nextSibling : over);
+      });
+      grid.addEventListener('drop', function (e) { if (dragging) e.preventDefault(); });
+      document.addEventListener('mouseup', function () {
+        if (!dragging) grid.querySelectorAll('.label[draggable="true"]').forEach(function (l) { l.draggable = false; });
+      });
+      grid.querySelectorAll(':scope > .label').forEach(addGrip);
+      new MutationObserver(function (muts) {
+        muts.forEach(function (m) { m.addedNodes.forEach(addGrip); });
+      }).observe(grid, { childList: true });
+    })();
+
     function printPicked() {
       if (!allLabels().some(function (l) { return !l.classList.contains('skip'); })) {
         alert('No labels ticked — tick at least one label to print.');
@@ -373,7 +478,8 @@
     });
     refreshPicks();
 
-    {% if start_custom %}addCustomLabel();{% endif %}
+    var PAGE = document.body.dataset;  // back, biz, startCustom, startBcmode
+    if (PAGE.startCustom) addCustomLabel();
 
     // The ticked product labels → the A4 price list page (custom labels aren't products, so they're left out).
     function openPricelist() {
@@ -383,7 +489,7 @@
         var i = document.createElement('input'); i.type = 'hidden'; i.name = 'ids'; i.value = bf.dataset.id; f.appendChild(i);
       });
       if (!f.children.length) { location.href = '/products/pricelist'; return; }  // empty: add items there
-      var b = document.createElement('input'); b.type = 'hidden'; b.name = 'back'; b.value = {{ back|tojson }}; f.appendChild(b);
+      var b = document.createElement('input'); b.type = 'hidden'; b.name = 'back'; b.value = PAGE.back; f.appendChild(b);
       document.body.appendChild(f); f.submit();
     }
 
@@ -415,7 +521,7 @@
 
     // ---- Barcode mode: scan → (already on an item? add its label) or
     //      search the item → click → barcode saved + its label added ----
-    var BIZ = {{ (business_info().business_name or app_name)|tojson }};
+    var BIZ = PAGE.biz;
     function peso2(n) { return '₱' + Number(n).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
     function mk(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
@@ -449,9 +555,8 @@
       f.appendChild(inp); f.appendChild(sb); f.appendChild(mk('div', 'bc-msg'));
       lab.appendChild(f);
       wireBcEdit(f);
-      // product labels go before any custom labels
-      var grid = document.querySelector('.label-grid'), firstCustom = grid.querySelector('.label.custom');
-      grid.insertBefore(lab, firstCustom);
+      // new labels go at the end, after everything you've arranged (custom labels included)
+      document.querySelector('.label-grid').appendChild(lab);
       document.getElementById('emptyHint').hidden = true;
       lab.classList.add('flash'); setTimeout(function () { lab.classList.remove('flash'); }, 1200);
       updatePricelistBtn();
@@ -563,7 +668,7 @@
           .catch(function () { say('Network error — the barcode was not saved.', 'err'); })
           .finally(function () { busy = false; });
       }
-      {% if start_bcmode %}toggleBarcodeMode();{% endif %}
+      if (PAGE.startBcmode) toggleBarcodeMode();
     })();
 
     // ---- ＋ Add item: search by name (click / ↑↓ Enter), or scan a barcode
@@ -574,28 +679,58 @@
       var results = [], active = -1, timer = null, seq = 0;
       function say(t, cls) { msg.textContent = t; msg.className = 'bcm-msg' + (cls ? ' ' + cls : ''); }
       function clearList() { list.innerHTML = ''; results = []; active = -1; }
-      function added(p, isNew) {
-        q.value = ''; clearList(); q.focus();
-        say(isNew ? '✓ Added ' + p.name + '. Add another.' : p.name + ' is already on the page.', isNew ? 'ok' : 'warn');
+      // keep = picked from the results: the list stays open so you can click several
+      function added(p, isNew, keep) {
+        if (!keep) { q.value = ''; clearList(); }
+        q.focus();
+        if (keep) render();
+        say(isNew ? '✓ Added ' + p.name + '.' + (keep ? '' : ' Add another.') : p.name + ' is already on the page.', isNew ? 'ok' : 'warn');
       }
-      function addById(item) {
-        fetch('/labels/item?id=' + item.id, { credentials: 'same-origin' })
+      function labelOf(id) { var f = document.querySelector('.label-grid .bc-edit[data-id="' + id + '"]'); return f && f.closest('.label'); }
+      var pending = {};  // ids being fetched, so a fast double-click doesn't add twice
+      function addById(item, keep) {
+        if (pending[item.id]) return Promise.resolve();
+        pending[item.id] = true;
+        return fetch('/labels/item?id=' + item.id, { credentials: 'same-origin' })
           .then(function (r) { return r.json(); })
           .then(function (d) {
             if (!d.ok) { say(d.error || 'Could not add it.', 'err'); return; }
-            added(d.product, addProductLabel(d.product));
+            added(d.product, addProductLabel(d.product), keep);
           })
-          .catch(function () { say('Could not add it — check the connection.', 'err'); });
+          .catch(function () { say('Could not add it — check the connection.', 'err'); })
+          .finally(function () { delete pending[item.id]; });
+      }
+      function removeById(p) {
+        var lab = labelOf(p.id); if (!lab) return;
+        lab.remove();
+        document.getElementById('emptyHint').hidden = !!document.querySelector('.label-grid > .label');
+        refreshPicks(); updatePricelistBtn(); render(); q.focus();
+        say('Removed ' + p.name + '.', 'warn');
       }
       function render() {
         list.innerHTML = '';
+        if (!results.length) return;
+        var notYet = results.filter(function (p) { return !labelOf(p.id); });
+        var head = mk('li', 'head');
+        head.appendChild(mk('span', '', 'Click to add · click again to remove'));
+        if (notYet.length > 1) {
+          var all = mk('button', 'addall', '＋ Add all ' + notYet.length); all.type = 'button';
+          all.onmousedown = function (e) {
+            e.preventDefault();
+            notYet.reduce(function (pr, p) { return pr.then(function () { return addById(p, true); }); }, Promise.resolve());
+          };
+          head.appendChild(all);
+        }
+        list.appendChild(head);
         results.forEach(function (p, i) {
-          var li = mk('li', i === active ? 'active' : '');
+          var on = !!labelOf(p.id);
+          var li = mk('li', (i === active ? 'active' : '') + (on ? ' added' : ''));
+          li.appendChild(mk('span', 'tick', on ? '✓' : '＋'));
           li.appendChild(mk('span', 'nm', p.name));
           li.appendChild(mk('span', 'pr' + (p.selling_price > 0 ? '' : ' none'),
                             p.selling_price > 0 ? peso2(p.selling_price) + ' / ' + (p.unit_name || 'unit') : 'no price'));
           li.appendChild(mk('span', 'bc', p.barcode || 'no barcode yet'));
-          li.onmousedown = function (e) { e.preventDefault(); addById(p); };
+          li.onmousedown = function (e) { e.preventDefault(); if (labelOf(p.id)) removeById(p); else addById(p, true); };
           list.appendChild(li);
         });
       }
@@ -628,14 +763,176 @@
             .then(function (r) { return r.json(); })
             .then(function (d) {
               if (d.product && d.product.active) { added(d.product, addProductLabel(d.product)); return; }
-              if (results[active]) { addById(results[active]); return; }
+              if (results[active]) { addById(results[active], true); return; }
               say('No item has barcode or name “' + text + '”. To put a new barcode on an item, use ▦ Barcode mode.', 'warn');
             })
             .catch(function () { if (results[active]) addById(results[active]); });
         }
       });
       q.addEventListener('blur', function () { setTimeout(clearList, 150); });
-      {% if not start_bcmode %}if (!document.querySelector('.label-grid .label')) q.focus();{% endif %}
+      if (!PAGE.startBcmode && !document.querySelector('.label-grid .label')) q.focus();
+    })();
+
+    // ---- Keep the labels through a page refresh: the items (in your order,
+    //      with their ticks) and custom labels are remembered in this browser
+    //      until you press Clear all ----
+    (function () {
+      var KEY = 'labelsDraft', ready = false, timer = null;
+      var grid = document.querySelector('.label-grid');
+      function snapshot() {
+        return Array.prototype.map.call(grid.querySelectorAll(':scope > .label:not(.print-copy)'), function (lab) {
+          var on = lab.querySelector('.pick input').checked;
+          var f = lab.querySelector('.bc-edit');
+          if (f) return { id: +f.dataset.id, on: on };
+          var v = function (s) { var i = lab.querySelector(s); return i ? i.value : ''; };
+          return { custom: 1, name: v('.c-name'), price: v('.c-price'), unit: v('.c-unit'), code: v('.c-code'), copies: v('.c-copies'), on: on };
+        });
+      }
+      function save() {
+        if (!ready) return;  // not before the saved list is back
+        clearTimeout(timer);
+        timer = setTimeout(function () { try { localStorage.setItem(KEY, JSON.stringify(snapshot())); } catch (e) {} }, 150);
+      }
+      function read() {
+        try { var d = JSON.parse(localStorage.getItem(KEY) || '[]'); return Array.isArray(d) ? d : []; } catch (e) { return []; }
+      }
+      grid.addEventListener('input', save);
+      grid.addEventListener('change', save);
+      new MutationObserver(save).observe(grid, { childList: true });  // added / removed / dragged
+
+      window.clearAllLabels = function () {
+        var labs = grid.querySelectorAll(':scope > .label');
+        if (!labs.length) return;
+        if (!confirm('Remove all ' + labs.length + ' labels from this page?')) return;
+        labs.forEach(function (l) { l.remove(); });
+        document.getElementById('emptyHint').hidden = false;
+        updatePricelistBtn(); refreshPicks();
+      };
+
+      // A refresh reloads the plain page (not the Inventory pick again),
+      // so the labels you've been working on come back as you left them.
+      try { history.replaceState(null, '', '/labels'); } catch (e) {}
+
+      // Put a list of labels on the page, in its order (a refresh's draft,
+      // or a 📂 Saved list). Resolves with how many items were not found.
+      var hint = document.getElementById('emptyHint');
+      function build(entries, busyText) {
+        ready = false;
+        var ids = entries.filter(function (x) { return !x.custom; }).map(function (x) { return x.id; });
+        hint.hidden = false; hint.textContent = busyText;
+        var missing = 0;
+        return (ids.length ? fetch('/labels/items?ids=' + ids.join(','), { credentials: 'same-origin' }).then(function (r) { return r.json(); })
+                           : Promise.resolve({ products: [] }))
+          .then(function (d) {
+            var byId = {}; (d.products || []).forEach(function (p) { byId[p.id] = p; });
+            entries.forEach(function (x) {  // same order as saved
+              var node = null;
+              if (x.custom) node = addCustomLabel(x);
+              else if (byId[x.id]) {
+                addProductLabel(byId[x.id]);
+                var f = grid.querySelector('.bc-edit[data-id="' + x.id + '"]');
+                node = f && f.closest('.label');
+                if (node && x.on === false) node.querySelector('.pick input').checked = false;
+              } else missing++;
+              if (node) { node.classList.remove('flash'); grid.appendChild(node); }
+            });
+          })
+          .catch(function () {})
+          .then(function () {
+            hint.innerHTML = 'No labels yet — type an item name (or scan its barcode) in <b>＋ Add item</b> above.<br>' +
+              'New barcode for an item? Use <b>▦ Barcode mode</b>. Not an inventory item? Use <b>＋ Custom label</b>.';
+            hint.hidden = !!grid.querySelector(':scope > .label');
+            refreshPicks(); updatePricelistBtn();
+            ready = true; save();
+            return missing;
+          });
+      }
+
+      // ---- 💾 Save / 📂 Saved: keep this page's labels under a name ----
+      var panel = document.getElementById('savedPanel');
+      var lastName = '';
+      function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+      function showSets(sets) {
+        var body = document.getElementById('savedBody');
+        body.innerHTML = '';
+        sets.forEach(function (s) {
+          var tr = document.createElement('tr');
+          if (lastName && s.name.toLowerCase() === lastName.toLowerCase()) tr.className = 'cur';
+          tr.innerHTML = '<td class="n">' + esc(s.name) + '</td><td>' + s.items + '</td><td>' + esc(s.when) + '</td><td>' + esc(s.by) +
+            '</td><td><button type="button" class="s-open">Open</button></td><td><button type="button" class="s-del" title="Delete this saved list">✕</button></td>';
+          tr.querySelector('.s-open').onclick = function () { openSet(s); };
+          tr.querySelector('.s-del').onclick = function () { deleteSet(s); };
+          body.appendChild(tr);
+        });
+        document.getElementById('savedTable').hidden = !sets.length;
+        var e = document.getElementById('savedEmpty');
+        e.hidden = !!sets.length;
+        e.textContent = 'Nothing saved yet — put labels on the page, then press 💾 Save.';
+        document.getElementById('savedBtn').textContent = '📂 Saved' + (sets.length ? ' (' + sets.length + ')' : '');
+      }
+      function loadSets() {
+        return fetch('/labels/sets', { credentials: 'same-origin' }).then(function (r) { return r.json(); })
+          .then(function (d) { if (d.ok) showSets(d.sets); else document.getElementById('savedEmpty').textContent = d.error || 'Could not load.'; })
+          .catch(function () { document.getElementById('savedEmpty').textContent = 'Could not load the saved lists.'; });
+      }
+      window.toggleSaved = function () {
+        panel.hidden = !panel.hidden;
+        if (!panel.hidden) loadSets();
+      };
+      window.saveLabelSet = function () {
+        var entries = snapshot();
+        if (!entries.length) { alert('Add some labels first, then save.'); return; }
+        var guess = lastName || '';
+        if (!guess) {
+          var lab = grid.querySelector(':scope > .label:not(.print-copy) .name');
+          guess = (lab ? lab.textContent.trim().split(/\s+/).slice(0, 2).join(' ') + ' – ' : '') +
+                  new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+        }
+        var name = prompt('Name for this label list (' + entries.length + ' labels).\nSame name as an old list = update it.', guess);
+        if (name === null) return;
+        name = name.trim();
+        if (!name) { alert('Please type a name.'); return; }
+        fetch('/labels/sets', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ name: name, entries: entries }) })
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            if (!d.ok) { alert(d.error || 'Could not save.'); return; }
+            lastName = d.set.name;
+            loadSets();
+            alert('Saved "' + d.set.name + '" (' + d.set.items + ' labels). Open it any time from 📂 Saved.');
+          })
+          .catch(function () { alert('Could not save — check the connection and try again.'); });
+      };
+      function openSet(s) {
+        var have = grid.querySelectorAll(':scope > .label').length;
+        if (have && !confirm('Replace the ' + have + ' labels on this page with "' + s.name + '"?')) return;
+        fetch('/labels/sets/' + s.id, { credentials: 'same-origin' }).then(function (r) { return r.json(); })
+          .then(function (d) {
+            if (!d.ok) { alert(d.error || 'Could not open.'); loadSets(); return; }
+            ready = false;
+            grid.querySelectorAll(':scope > .label').forEach(function (l) { l.remove(); });
+            lastName = d.name;
+            panel.hidden = true;
+            return build(d.entries, 'Opening "' + d.name + '"…').then(function (missing) {
+              if (missing) alert(missing + ' item(s) in "' + d.name + '" are no longer in inventory and were left out.');
+            });
+          })
+          .catch(function () { alert('Could not open — check the connection and try again.'); });
+      }
+      function deleteSet(s) {
+        if (!confirm('Delete the saved list "' + s.name + '"? (The labels on this page stay.)')) return;
+        fetch('/labels/sets/' + s.id + '/delete', { method: 'POST', credentials: 'same-origin' })
+          .then(function (r) { return r.json(); })
+          .then(function () { if (lastName.toLowerCase() === s.name.toLowerCase()) lastName = ''; loadSets(); })
+          .catch(function () { alert('Could not delete — try again.'); });
+      }
+      loadSets();  // count on the 📂 Saved button
+
+      var draft = read();
+      var serverPick = grid.querySelector(':scope > .label');  // new pick from Inventory, or ＋ Custom label
+      hint.hidden = !!serverPick || !!draft.length;  // "No labels yet" only when empty
+      if (serverPick || !draft.length) { ready = true; save(); return; }
+      build(draft, 'Bringing back your labels…');
     })();
   </script>
 </body>

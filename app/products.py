@@ -3023,6 +3023,73 @@ def label_item(id: int = 0, db: Session = Depends(get_db), user=Depends(get_curr
     }}
 
 
+def _label_set_row(s):
+    return {"id": s.id, "name": s.name, "items": s.item_count,
+            "when": s.updated_at.astimezone(MANILA).strftime("%b %d, %Y %I:%M %p") if s.updated_at else "",
+            "by": s.creator.username if s.creator else ""}
+
+
+@router.get("/labels/sets")
+def label_sets_list(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Saved Print labels lists, newest first."""
+    if not user or not is_staff(user):
+        return JSONResponse({"ok": False, "error": "Please sign in again."}, status_code=401)
+    rows = db.query(models.LabelSet).order_by(models.LabelSet.updated_at.desc(), models.LabelSet.id.desc()).limit(100).all()
+    return {"ok": True, "sets": [_label_set_row(s) for s in rows]}
+
+
+@router.post("/labels/sets")
+async def label_sets_save(request: Request, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """"💾 Save" on Print labels: keep the page's labels under a name. Saving
+    again under the same name replaces that list."""
+    if not user or not is_staff(user):
+        return JSONResponse({"ok": False, "error": "Please sign in again."}, status_code=401)
+    try:
+        d = await request.json()
+        name = str(d.get("name") or "").strip()[:120]
+        entries = []
+        for x in (d.get("entries") or [])[:600]:
+            if x.get("custom"):
+                entries.append({"custom": 1, **{k: str(x.get(k) or "")[:120] for k in ("name", "price", "unit", "code", "copies")},
+                                "on": x.get("on") is not False})
+            else:
+                entries.append({"id": int(x["id"]), "on": x.get("on") is not False})
+        assert name and entries
+    except Exception:
+        return JSONResponse({"ok": False, "error": "Give it a name, and add at least one label."}, status_code=400)
+    row = db.query(models.LabelSet).filter(func.lower(models.LabelSet.name) == name.lower()).first()
+    if row:
+        row.name, row.payload, row.item_count = name, json.dumps(entries), len(entries)
+        row.updated_at = func.now()
+    else:
+        row = models.LabelSet(name=name, payload=json.dumps(entries), item_count=len(entries), created_by=user.id)
+        db.add(row)
+    db.commit()
+    db.refresh(row)
+    return {"ok": True, "set": _label_set_row(row)}
+
+
+@router.get("/labels/sets/{set_id}")
+def label_sets_get(set_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    if not user or not is_staff(user):
+        return JSONResponse({"ok": False, "error": "Please sign in again."}, status_code=401)
+    row = db.get(models.LabelSet, set_id)
+    if not row:
+        return {"ok": False, "error": "That saved list is gone."}
+    return {"ok": True, "name": row.name, "entries": json.loads(row.payload or "[]")}
+
+
+@router.post("/labels/sets/{set_id}/delete")
+def label_sets_delete(set_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    if not user or not is_staff(user):
+        return JSONResponse({"ok": False, "error": "Please sign in again."}, status_code=401)
+    row = db.get(models.LabelSet, set_id)
+    if row:
+        db.delete(row)
+        db.commit()
+    return {"ok": True}
+
+
 @router.get("/labels/items")
 def label_items(ids: str = "", db: Session = Depends(get_db), user=Depends(get_current_user)):
     """Several items' label data in the order given (ids=3,1,2) — the A4

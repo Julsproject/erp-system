@@ -1479,6 +1479,23 @@ class PricelistPrint(Base):
     creator = relationship("User")
 
 
+class LabelSet(Base):
+    """A saved Print labels list ("💾 Save"). payload is JSON in page order:
+    {"id": 12, "on": true} for an item, {"custom": 1, "name": …, "price": …,
+    "unit": …, "code": …, "copies": …, "on": …} for a custom label."""
+    __tablename__ = "label_sets"
+
+    id = Column(Integer, primary_key=True)
+    name = Column(String(120), nullable=False)
+    payload = Column(Text, nullable=False)
+    item_count = Column(Integer, nullable=False, server_default="0")
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), index=True)
+
+    creator = relationship("User")
+
+
 class SaleDraft(Base):
     """A POS sale parked mid-entry, to be picked up later.
 
