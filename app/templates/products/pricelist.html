@@ -27,6 +27,31 @@
     .picker .p { margin-left:auto; white-space:nowrap; color:#475569; }
     .picker input { margin-top:2px; }
     .picker .all { border-bottom:1px solid #e2e8f0; margin-bottom:4px; font-weight:600; }
+    .picker h3 { display:flex; align-items:center; }
+    .sortbtn { margin-left:auto; border:1px solid #c7d2fe; background:#fff; color:#4f46e5; border-radius:8px; font-size:12px; font-weight:600; padding:3px 9px; cursor:pointer; }
+    .clearbtn { margin-left:6px; color:#b91c1c; border-color:#fecaca; }
+    .secbtn { width:100%; margin:0 0 6px; padding:7px; border:1px dashed #a5b4fc; border-radius:8px; background:#f5f7ff; color:#4f46e5; font-weight:600; font-size:13px; cursor:pointer; }
+    #pickList > label.secrow { background:#eef2ff; border-left:3px solid #1e3a5f; margin-top:6px; align-items:center; }
+    .secrow input { flex:1; min-width:0; padding:5px 7px; border:1px solid #c7d2fe; border-radius:6px; font-weight:800; text-transform:uppercase; font-size:13px; color:#1e3a5f; }
+    /* sub-title: indented under the main title above it */
+    #pickList > label.secrow.sub { margin-left:16px; margin-top:3px; border-left-color:#64748b; background:#f8fafc; }
+    .secrow.sub input { font-size:12px; font-weight:700; color:#334155; }
+    .picker .lvl { border:1px solid #c7d2fe; background:#fff; color:#4f46e5; border-radius:6px; cursor:pointer; font-size:12px; font-weight:700; padding:2px 6px; }
+    /* add item + title buttons stay at the top while the list scrolls under them
+       (top:-10px covers the panel's own padding so nothing peeks above) */
+    .picker-top { position:sticky; top:-10px; z-index:5; background:#fff; margin:-10px -10px 0; padding:10px 10px 0;
+                  box-shadow:0 4px 6px -4px rgba(15,23,42,.15); }
+    /* a long search result list scrolls inside itself, so the frozen part never fills the panel */
+    #addResults { max-height:40vh; overflow:auto; }
+    .secbtns { display:flex; gap:6px; }
+    .secbtns .secbtn { flex:1; }
+    .grid { align-content:start; }
+    .sec-head { grid-column:1 / -1; display:flex; align-items:flex-end; font-size:5mm; font-weight:800; color:#1e3a5f; text-transform:uppercase;
+                letter-spacing:.03em; border-bottom:.4mm solid #1e3a5f; padding:0 1mm .8mm; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+    .sec-head.sub { font-size:3.8mm; font-weight:700; color:#334155; border-bottom:.25mm dashed #64748b; padding-left:5mm; }
+    .draghint { margin:0 4px 6px; font-size:11px; color:#64748b; }
+    .picker .grip { cursor:grab; color:#94a3b8; font-size:15px; line-height:1; padding:0 2px; user-select:none; }
+    #pickList > label.dragging { opacity:.4; background:#eef2ff; }
     .picker .rm { border:none; background:none; color:#b91c1c; cursor:pointer; font-size:13px; padding:0 2px; }
     .additem { position:relative; margin-bottom:10px; }
     .additem input { width:100%; padding:9px 10px; border:2px solid #c7d2fe; border-radius:10px; font-size:14px; }
@@ -57,26 +82,45 @@
     .grid { flex:1 1 auto; display:grid; gap:2.5mm; min-height:0; }
     .box { border:.4mm solid #1e3a5f; border-radius:2mm; padding:1.5mm 2mm; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; overflow:hidden; min-height:0; }
     .box.empty { border-style:dashed; border-color:#cbd5e1; }
-    .box .n { font-weight:800; text-transform:uppercase; line-height:1.1; max-width:100%; overflow:hidden;
-              display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; }
+    /* long names wrap (a word too wide for the box breaks) — up to 3 lines */
+    .box .n { font-weight:800; text-transform:uppercase; line-height:1.1; max-width:100%; overflow:hidden; overflow-wrap:break-word;
+              display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; }
     .box .pr { font-weight:800; color:#b91c1c; line-height:1.15; margin-top:.8mm; }
     .box .pr .u { font-size:.55em; font-weight:600; color:#475569; }
     .box img { width:82%; margin-top:1mm; }
     .box .c { font-size:2.4mm; letter-spacing:.08em; color:#334155; margin-top:.3mm; }
 
-    /* layouts: columns x rows per page */
-    .l-2x5 .grid { grid-template-columns:repeat(2, 1fr); grid-template-rows:repeat(5, 1fr); }
-    .l-2x5 .n { font-size:5.2mm; } .l-2x5 .pr { font-size:7.5mm; } .l-2x5 img { height:13mm; width:70%; } .l-2x5 .c { font-size:3mm; }
-    .l-3x7 .grid { grid-template-columns:repeat(3, 1fr); grid-template-rows:repeat(7, 1fr); }
-    .l-3x7 .n { font-size:3.6mm; } .l-3x7 .pr { font-size:5.2mm; } .l-3x7 img { height:9mm; }
-    .l-4x8 .grid { grid-template-columns:repeat(4, 1fr); grid-template-rows:repeat(8, 1fr); }
-    .l-4x8 .n { font-size:2.9mm; } .l-4x8 .pr { font-size:4.2mm; } .l-4x8 img { height:7.5mm; width:90%; } .l-4x8 .c { font-size:2mm; }
-    .l-4x8 .box { padding:1mm 1.2mm; }
+    /* Any columns x rows: text and barcode are sized from the box size
+       (set by render() as --fn / --fp / --fc / --bh / --bw / --pad). */
+    .box { padding:var(--pad); }
+    .box .n { font-size:var(--fn); }
+    .box .n.long { font-size:calc(var(--fn) * .85); }  /* 30+ letters: a bit smaller so it fits */ .box .pr { font-size:var(--fp); } .box .c { font-size:var(--fc); }
+    .box img { height:var(--bh); width:var(--bw); }
+    /* tight box: the barcode gets shorter (never below 5 mm) before the name or price is cut */
+    .box .n, .box .pr, .box .c { flex-shrink:0; }
+    .box img { flex:0 1 auto; min-height:5mm; }
+    .custom-size { display:inline-flex; align-items:center; gap:6px; font-size:14px; color:#334155; }
+    .custom-size input { width:62px; }
+    .custom-size[hidden] { display:none; }
+    .toolbar .histbtn { background:#fff; color:#4f46e5; border:1px solid #c7d2fe; }
+    .history { max-width:1180px; margin:0 auto 14px; padding:12px 14px; background:#fff; border:2px solid #c7d2fe; border-radius:12px; }
+    .history[hidden] { display:none; }
+    .history-head { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:8px; font-size:13px; color:#64748b; }
+    .history-head b { color:#0f172a; font-size:15px; }
+    .history-head button { margin-left:auto; border:none; background:none; color:#4f46e5; font-weight:600; cursor:pointer; }
+    .history table { width:100%; border-collapse:collapse; font-size:13px; }
+    .history th { text-align:left; color:#64748b; font-weight:600; padding:6px 8px; border-bottom:1px solid #e2e8f0; }
+    .history td { padding:7px 8px; border-bottom:1px solid #f1f5f9; }
+    .history .acts { white-space:nowrap; text-align:right; }
+    .history .acts a { background:#4f46e5; color:#fff; padding:5px 12px; border-radius:8px; text-decoration:none; font-weight:600; }
+    .history .del { border:none; background:none; color:#b91c1c; cursor:pointer; margin-left:6px; }
+    .history .muted { color:#64748b; margin:4px 0; }
+    .history table[hidden], .history .muted[hidden] { display:none; }
 
     @page { size:A4 portrait; margin:0; }
     @media print {
       html, body { background:#fff; }
-      .toolbar, .count, .picker { display:none !important; }
+      .toolbar, .count, .picker, .history { display:none !important; }
       .wrap { display:block; max-width:none; margin:0; padding:0; }
       .pages { display:block; overflow:visible; }
       .page { box-shadow:none; break-after:page; page-break-after:always; }
@@ -94,24 +138,69 @@
     <select id="layout" aria-label="Boxes per page">
       <option value="2x5">2 × 5 = 10 per page (big)</option>
       <option value="3x7" selected>3 × 7 = 21 per page</option>
+      <option value="3x8">3 × 8 = 24 per page</option>
+      <option value="4x6">4 × 6 = 24 per page</option>
       <option value="4x8">4 × 8 = 32 per page (small)</option>
+      <option value="custom">Custom size…</option>
+    </select>
+    <span class="custom-size" id="customSize" hidden>
+      <input type="number" id="cols" min="1" max="6" value="3" aria-label="Boxes across"> across ×
+      <input type="number" id="rows" min="1" max="14" value="8" aria-label="Boxes down"> down
+      = <b id="customPer">24</b>
+    </span>
+    <select id="textSize" aria-label="Text size">
+      <option value="1">Text: normal</option>
+      <option value="1.15">Text: big</option>
+      <option value="1.3">Text: bigger</option>
     </select>
     <select id="showShop" aria-label="Shop name">
       <option value="1">Shop name on top</option>
       <option value="0">No shop name</option>
     </select>
+    <button type="button" class="histbtn" id="histBtn" onclick="toggleHistory()">🕘 History{% if history %} ({{ history|length }}){% endif %}</button>
     <button type="button" id="printBtn" onclick="printList()">🖨 Print A4</button>
   </div>
+  {# Every "Print A4" is saved here; Open brings the sheet back (today's prices). #}
+  <div class="history" id="history" hidden>
+    <div class="history-head"><b>🕘 Printed before</b> <span>Open one to print it again — prices are today's.</span>
+      <button type="button" onclick="toggleHistory()">Close</button></div>
+    <table id="histTable"{% if not history %} hidden{% endif %}>
+      <thead><tr><th>Printed</th><th>Title</th><th>Items</th><th>Layout</th><th>By</th><th></th></tr></thead>
+      <tbody id="histBody">
+      {% for hrow in history %}
+      <tr id="hist{{ hrow.id }}">
+        <td>{{ hrow.created_at.strftime('%b %d, %Y %I:%M %p') if hrow.created_at else '' }}</td>
+        <td><b>{{ hrow.title or '(no title)' }}</b></td>
+        <td>{{ hrow.item_count }}</td>
+        <td>{{ hrow.layout.replace('x', ' × ') }}</td>
+        <td>{{ hrow.creator.username if hrow.creator else '' }}</td>
+        <td class="acts"><a href="/products/pricelist?h={{ hrow.id }}">Open</a>
+          <button type="button" class="del" onclick="deleteHistory({{ hrow.id }})" title="Remove from history">✕</button></td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <p class="muted" id="histEmpty"{% if history %} hidden{% endif %}>Nothing printed yet. Each time you press <b>🖨 Print A4</b> the sheet is saved here.</p>
+  </div>
+  {% if preset and preset.missing %}<div class="count"><span class="tip">{{ preset.missing }} item{{ 's' if preset.missing > 1 }} from this sheet {{ 'are' if preset.missing > 1 else 'is' }} no longer active and {{ 'were' if preset.missing > 1 else 'was' }} left out.</span></div>{% endif %}
   <div class="count" id="count"></div>
   <div class="wrap">
     <div class="picker">
+      {# Frozen at the top of the panel: the item list scrolls under it #}
+      <div class="picker-top">
       <div class="additem">
         <input type="text" id="addQ" autocomplete="off" placeholder="＋ Add item: type name or scan…">
         <ul id="addResults"></ul>
         <div id="addMsg"></div>
       </div>
-      <h3>Items on the paper</h3>
-      <label class="all"><input type="checkbox" id="pickAll" checked> All (<span id="allN">{{ items|length }}</span>)</label>
+      <h3>Items on the paper <button type="button" class="sortbtn" onclick="sortItems()" title="Sort the items A to Z (inside each section)">A–Z</button><button type="button" class="sortbtn clearbtn" onclick="clearAll()" title="Remove every item from the paper">Clear all</button></h3>
+      <p class="draghint">Drag ⠿ to change the order on the paper.</p>
+      <div class="secbtns">
+        <button type="button" class="secbtn" onclick="addSection(1)" title="Add a heading, e.g. SHAFTING — items you add after it go under it">＋ Section title</button>
+        <button type="button" class="secbtn" onclick="addSection(2)" title="Add a smaller heading under the section title above, e.g. ELBOW BLUE › 1/2">＋ Sub-title</button>
+      </div>
+      <label class="all"><input type="checkbox" id="pickAll" checked> All (<span id="allN">{{ items|rejectattr('sec')|list|length }}</span>)</label>
+      </div>
       <div id="pickList"></div>
     </div>
     <div class="pages" id="pages"></div>
@@ -120,9 +209,30 @@
   <script>
     var ITEMS = {{ items|tojson }};
     var SHOP = {{ (biz.business_name or app_name)|tojson }};
-    var PER = { '2x5': 10, '3x7': 21, '4x8': 32 };
+    var ME = {{ (user.username if user else '')|tojson }};
     var titleEl = document.getElementById('title'), layoutEl = document.getElementById('layout'),
-        shopEl = document.getElementById('showShop');
+        shopEl = document.getElementById('showShop'), colsEl = document.getElementById('cols'),
+        rowsEl = document.getElementById('rows'), textEl = document.getElementById('textSize');
+    function clampInt(v, lo, hi, dflt) { var n = parseInt(v, 10); return isNaN(n) ? dflt : Math.max(lo, Math.min(hi, n)); }
+    // columns x rows from the dropdown, or from the two boxes for "Custom size…"
+    function grid() {
+      if (layoutEl.value === 'custom') return { c: clampInt(colsEl.value, 1, 6, 3), r: clampInt(rowsEl.value, 1, 14, 8) };
+      var p = layoutEl.value.split('x'); return { c: +p[0], r: +p[1] };
+    }
+    // Sizes (mm) from one box: A4 inside the 8 mm margin is 194 wide, ~266 tall under the title.
+    // t = text size choice (1 = normal, bigger numbers = bigger name + price)
+    function sizesFor(c, r, t) {
+      var gap = 2.5, w = (194 - (c - 1) * gap) / c, h = (266 - (r - 1) * gap) / r;
+      function mm(v) { return v.toFixed(2) + 'mm'; }
+      return {
+        '--fn': mm(Math.min(h * 0.12, w * 0.085) * t),   // name (up to 2 lines)
+        '--fp': mm(Math.min(h * 0.17, w * 0.12) * t),    // price
+        '--fc': mm(Math.min(h * 0.067, w * 0.045)),  // code under the barcode
+        '--bh': mm(h * 0.25),                        // barcode height
+        '--bw': w > 80 ? '70%' : (w < 50 ? '90%' : '82%'),
+        '--pad': h < 30 || w < 50 ? '1mm 1.2mm' : '1.5mm 2mm'
+      };
+    }
 
     function peso(n) { return '₱' + Number(n).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
     function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
@@ -130,32 +240,187 @@
     // remember the title / layout for next time
     try {
       titleEl.value = localStorage.getItem('pricelistTitle') || '';
-      var l = localStorage.getItem('pricelistLayout'); if (l && PER[l]) layoutEl.value = l;
+      var l = localStorage.getItem('pricelistLayout');
+      if (l && layoutEl.querySelector('option[value="' + l + '"]')) layoutEl.value = l;
+      var cr = (localStorage.getItem('pricelistCustom') || '').split('x');
+      if (cr.length === 2) { colsEl.value = cr[0]; rowsEl.value = cr[1]; }
       var s = localStorage.getItem('pricelistShop'); if (s) shopEl.value = s;
+      var ts = localStorage.getItem('pricelistText'); if (ts && textEl.querySelector('option[value="' + ts + '"]')) textEl.value = ts;
     } catch (e) {}
+    // Opened from History: that sheet's own title / layout / text size / shop name
+    var PRESET = {{ preset|tojson }};
+    if (PRESET) {
+      titleEl.value = PRESET.title || '';
+      if (layoutEl.querySelector('option[value="' + PRESET.layout + '"]')) layoutEl.value = PRESET.layout;
+      else { var pc = PRESET.layout.split('x'); layoutEl.value = 'custom'; colsEl.value = pc[0]; rowsEl.value = pc[1]; }
+      if (textEl.querySelector('option[value="' + PRESET.text_size + '"]')) textEl.value = PRESET.text_size;
+      shopEl.value = PRESET.show_shop ? '1' : '0';
+    }
+    function toggleHistory() { var h = document.getElementById('history'); h.hidden = !h.hidden; }
+    function deleteHistory(id) {
+      if (!confirm('Remove this sheet from the history?')) return;
+      fetch('/products/pricelist/history/' + id + '/delete', { method: 'POST', credentials: 'same-origin' })
+        .then(function (r) { return r.json(); })
+        .then(function (d) { if (d.ok) { var tr = document.getElementById('hist' + id); if (tr) tr.remove(); updateHistCount(); } });
+    }
+    // Remember this sheet in the history (doesn't hold up the print)
+    function saveHistory() {
+      var g = grid();
+      // printed items by id, section titles as {s: "SHAFTING"} (sub-titles add l: 2), in paper order
+      var ids = ITEMS.filter(function (it) { return it.sec ? (it.title || '') : it.on; })
+                     .map(function (it) { return it.sec ? (it.lvl === 2 ? { s: it.title, l: 2 } : { s: it.title }) : it.id; });
+      var nItems = ids.filter(function (x) { return typeof x === 'number'; }).length;
+      if (!nItems) return;
+      var title = titleEl.value.trim(), layout = g.c + 'x' + g.r;
+      try {
+        fetch('/products/pricelist/history', {
+          method: 'POST', credentials: 'same-origin', keepalive: true,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ids: ids, layout: layout, title: title,
+                                 text_size: textEl.value, show_shop: shopEl.value === '1' })
+        })
+          .then(function (r) { return r.json(); })
+          .then(function (d) { if (d.ok) showInHistory(d.id, title, nItems, layout); })
+          .catch(function () {});
+      } catch (e) {}
+    }
+    // Put the sheet just printed at the top of History right away (no reload needed)
+    function showInHistory(id, title, n, layout) {
+      var body = document.getElementById('histBody'), old = document.getElementById('hist' + id);
+      if (old) old.remove();
+      var tr = el('tr'); tr.id = 'hist' + id;
+      var now = new Date();
+      tr.appendChild(el('td', '', now.toLocaleString('en-US', { month: 'short', day: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })));
+      var tdT = el('td'); tdT.appendChild(el('b', '', title || '(no title)')); tr.appendChild(tdT);
+      tr.appendChild(el('td', '', String(n)));
+      tr.appendChild(el('td', '', layout.replace('x', ' × ')));
+      tr.appendChild(el('td', '', ME));
+      var acts = el('td', 'acts'), a = el('a', '', 'Open'); a.href = '/products/pricelist?h=' + id;
+      var del = el('button', 'del', '✕'); del.type = 'button'; del.title = 'Remove from history';
+      del.onclick = function () { deleteHistory(id); };
+      acts.appendChild(a); acts.appendChild(document.createTextNode(' ')); acts.appendChild(del); tr.appendChild(acts);
+      body.insertBefore(tr, body.firstChild);
+      document.getElementById('histTable').hidden = false;
+      document.getElementById('histEmpty').hidden = true;
+      updateHistCount();
+    }
+    function updateHistCount() {
+      var n = document.querySelectorAll('#histBody tr').length;
+      document.getElementById('histBtn').textContent = '🕘 History' + (n ? ' (' + n + ')' : '');
+      document.getElementById('histTable').hidden = !n;
+      document.getElementById('histEmpty').hidden = !!n;
+    }
     function save() {
       try {
         localStorage.setItem('pricelistTitle', titleEl.value);
         localStorage.setItem('pricelistLayout', layoutEl.value);
+        localStorage.setItem('pricelistCustom', colsEl.value + 'x' + rowsEl.value);
         localStorage.setItem('pricelistShop', shopEl.value);
+        localStorage.setItem('pricelistText', textEl.value);
       } catch (e) {}
     }
 
     // item ticks (all on at the start)
-    var list = document.getElementById('pickList');
+    var list = document.getElementById('pickList'), dragging = null;
+    // while dragging: move the row above / below the row under the pointer
+    list.addEventListener('dragover', function (e) {
+      if (!dragging) return;
+      e.preventDefault();
+      var row = e.target.closest ? e.target.closest('#pickList > label') : null;
+      if (!row || row === dragging) return;
+      var r = row.getBoundingClientRect();
+      list.insertBefore(dragging, e.clientY > r.top + r.height / 2 ? row.nextSibling : row);
+    });
+    list.addEventListener('drop', function (e) { e.preventDefault(); });
+    // A–Z / as added: quick reorder
+    // A–Z inside each section (sections stay where they are)
+    function sortItems() {
+      var out = [], run = [];
+      function flush() {
+        run.sort(function (a, b) { return a.name.localeCompare(b.name, undefined, { numeric: true }); });
+        out.push.apply(out, run); run = [];
+      }
+      ITEMS.forEach(function (it) { if (it.sec) { flush(); out.push(it); } else run.push(it); });
+      flush();
+      ITEMS.length = 0; Array.prototype.push.apply(ITEMS, out);
+      ITEMS.forEach(function (it) { list.appendChild(it.lab); });
+      render();
+    }
+    var secSeq = 0;
+    // A section heading row: type its title; items below it (until the next
+    // section) print under that heading.
+    // lvl 1 = section title, lvl 2 = sub-title under the section title above.
+    function addSectionRow(it, before) {
+      it.sec = true; it.on = true; it.id = 'sec' + (++secSeq);
+      it.lvl = it.lvl === 2 ? 2 : 1;
+      var lab = el('label', it.lvl === 2 ? 'secrow sub' : 'secrow');
+      it.lab = lab; lab._it = it;
+      lab.draggable = true;
+      lab.appendChild(el('span', 'grip', '⠿'));
+      var inp = el('input'); inp.type = 'text'; inp.value = it.title || '';
+      inp.placeholder = it.lvl === 2 ? 'Sub-title, e.g. 1/2' : 'Section title, e.g. SHAFTING';
+      inp.addEventListener('input', function () { it.title = inp.value.trim().toUpperCase(); render(); });
+      // typing in the box must not start a drag
+      inp.addEventListener('mousedown', function () { lab.draggable = false; });
+      inp.addEventListener('blur', function () { lab.draggable = true; });
+      it.input = inp;
+      lab.appendChild(inp);
+      // switch between section title and sub-title
+      var lv = el('button', 'lvl'); lv.type = 'button';
+      function showLvl() {
+        lv.textContent = it.lvl === 2 ? '⇤' : '⇥';
+        lv.title = it.lvl === 2 ? 'Make it a section title' : 'Make it a sub-title (under the section title above)';
+        inp.placeholder = it.lvl === 2 ? 'Sub-title, e.g. 1/2' : 'Section title, e.g. SHAFTING';
+        lab.classList.toggle('sub', it.lvl === 2);
+      }
+      lv.addEventListener('click', function (e) { e.preventDefault(); it.lvl = it.lvl === 2 ? 1 : 2; showLvl(); render(); });
+      showLvl();
+      lab.appendChild(lv);
+      wireDrag(lab, it);
+      var rm = el('button', 'rm', '✕'); rm.type = 'button'; rm.title = 'Remove this section heading (its items stay)';
+      rm.addEventListener('click', function (e) { e.preventDefault(); ITEMS.splice(ITEMS.indexOf(it), 1); lab.remove(); render(); });
+      lab.appendChild(rm);
+      list.insertBefore(lab, before || null);
+    }
+    function addSection(lvl) {
+      var it = { title: '', lvl: lvl === 2 ? 2 : 1 };
+      ITEMS.push(it); addSectionRow(it);
+      render();
+      it.input.focus();
+      it.lab.scrollIntoView({ block: 'nearest' });
+    }
+    function wireDrag(lab, it) {
+      lab.addEventListener('dragstart', function (e) {
+        dragging = lab; lab.classList.add('dragging');
+        e.dataTransfer.effectAllowed = 'move';
+        try { e.dataTransfer.setData('text/plain', it.name || it.title || ''); } catch (err) {}
+      });
+      lab.addEventListener('dragend', function () {
+        lab.classList.remove('dragging'); dragging = null;
+        // the new order = the order of the rows
+        var order = Array.prototype.map.call(list.children, function (row) { return row._it; });
+        ITEMS.length = 0; Array.prototype.push.apply(ITEMS, order);
+        render();
+      });
+    }
     function addPickRow(it) {
+      if (it.sec) { addSectionRow(it); return; }
       it.on = true;
       var lab = el('label'), cb = el('input');
       cb.type = 'checkbox'; cb.checked = true;
       cb.addEventListener('change', function () { it.on = cb.checked; lab.classList.toggle('off', !cb.checked); render(); });
-      it.cb = cb; it.lab = lab;
+      it.cb = cb; it.lab = lab; lab._it = it;
+      // drag the row (⠿) to change where the item sits on the paper
+      lab.draggable = true;
+      lab.appendChild(el('span', 'grip', '⠿'));
+      wireDrag(lab, it);
       lab.appendChild(cb); lab.appendChild(el('span', '', it.name));
       lab.appendChild(el('span', 'p', it.price ? peso(it.price) : 'no price'));
       var rm = el('button', 'rm', '✕'); rm.type = 'button'; rm.title = 'Remove from the list';
       rm.addEventListener('click', function (e) {
         e.preventDefault();
         ITEMS.splice(ITEMS.indexOf(it), 1); lab.remove();
-        document.getElementById('allN').textContent = ITEMS.length; render();
+        updateAllN(); render();
         if (window.refreshAddList) window.refreshAddList();  // un-✓ it in the search results
       });
       lab.appendChild(rm);
@@ -178,14 +443,14 @@
         if (onList(p.id)) { say(p.name + ' is already on the list.', 'warn'); return; }
         var it = { id: p.id, name: p.name, price: p.selling_price, unit: p.unit_name, barcode: p.barcode, barcode_uri: p.barcode_uri };
         ITEMS.push(it); addPickRow(it);
-        document.getElementById('allN').textContent = ITEMS.length;
+        updateAllN();
         render(); show(); say('✓ Added ' + p.name + '.', 'ok');
       }
       function removeById(id) {
         var it = ITEMS.filter(function (x) { return x.id === id; })[0];
         if (!it) return;
         ITEMS.splice(ITEMS.indexOf(it), 1); it.lab.remove();
-        document.getElementById('allN').textContent = ITEMS.length;
+        updateAllN();
         render(); show(); say('Removed ' + it.name + '.', 'warn');
       }
       var pending = {};  // ids being fetched, so a fast double-click doesn't add twice
@@ -259,13 +524,13 @@
     })();
     document.getElementById('pickAll').addEventListener('change', function () {
       var on = this.checked;
-      ITEMS.forEach(function (it) { it.on = on; it.cb.checked = on; it.lab.classList.toggle('off', !on); });
+      products().forEach(function (it) { it.on = on; it.cb.checked = on; it.lab.classList.toggle('off', !on); });
       render();
     });
 
     function box(it) {
       var b = el('div', 'box');
-      b.appendChild(el('div', 'n', it.name));
+      b.appendChild(el('div', it.name.length > 30 ? 'n long' : 'n', it.name));
       var pr = el('div', 'pr', it.price ? peso(it.price) : '');
       if (it.price && it.unit) pr.appendChild(el('span', 'u', ' / ' + it.unit));
       b.appendChild(pr);
@@ -274,54 +539,172 @@
       return b;
     }
 
+    function products() { return ITEMS.filter(function (it) { return !it.sec; }); }
+    function updateAllN() { document.getElementById('allN').textContent = products().length; }
+
+    // Lay the list out on A4 pages. A section ("SHAFTING") is a heading strip
+    // across the page; its items start on a new row under it. Boxes keep the
+    // size of the chosen layout, so a heading costs a strip, not a whole row.
+    var HEAD_MM = 9, SUB_MM = 7, GAP_MM = 2.5, AREA_MM = 266;
     function render() {
-      var per = PER[layoutEl.value], picked = ITEMS.filter(function (it) { return it.on; });
+      var g = grid(), per = g.c * g.r, sizes = sizesFor(g.c, g.r, parseFloat(textEl.value) || 1);
+      var hb = (AREA_MM - (g.r - 1) * GAP_MM) / g.r;  // one box row
+      document.getElementById('customSize').hidden = layoutEl.value !== 'custom';
+      document.getElementById('customPer').textContent = per;
+
+      // blocks: [{title, lvl, items}] — items before any section have no heading
+      var blocks = [{ title: null, lvl: 0, items: [] }], parent = null;
+      ITEMS.forEach(function (it) {
+        if (it.sec) {
+          var b = { title: it.title || '', lvl: it.lvl === 2 ? 2 : 1, items: [] };
+          if (b.lvl === 1) parent = b; else b.parent = parent;
+          blocks.push(b);
+        }
+        else if (it.on) blocks[blocks.length - 1].items.push(it);
+      });
+      // a section title with no boxes of its own (e.g. ELBOW BLUE) still
+      // prints when one of its sub-titles has boxes
+      blocks.forEach(function (b) { if (b.items.length && b.parent) b.parent.keep = true; });
+      blocks = blocks.filter(function (b) { return b.items.length || b.keep; });
+      var n = blocks.reduce(function (s, b) { return s + b.items.length; }, 0);
+      var nSec = blocks.filter(function (b) { return b.title !== null; }).length;
+
+      // rows → pages, by height
+      var pages = [[]], used = 0;
+      function fits(h) { return used + (used ? GAP_MM : 0) + h <= AREA_MM + 0.01; }
+      function put(row, h) { pages[pages.length - 1].push(row); used += (used ? GAP_MM : 0) + h; }
+      function newPage() { pages.push([]); used = 0; }
+      blocks.forEach(function (b) {
+        var hh = b.lvl === 2 ? SUB_MM : HEAD_MM;
+        if (b.title !== null) {
+          // keep a heading with at least its first row of boxes (a title with
+          // no boxes of its own: with its first sub-title and that one's row)
+          var need = hh + GAP_MM + hb + (b.items.length ? 0 : SUB_MM + GAP_MM);
+          if (!fits(need)) newPage();
+          put({ head: b.title, lvl: b.lvl }, hh);
+        }
+        for (var i = 0; i < b.items.length; i += g.c) {
+          if (!fits(hb)) {
+            newPage();
+            if (b.title !== null) {
+              var cont = (b.lvl === 2 && b.parent && b.parent.title ? b.parent.title + ' › ' : '') + b.title + ' (continued)';
+              put({ head: cont, lvl: b.lvl }, hh);
+            }
+          }
+          put({ items: b.items.slice(i, i + g.c) }, hb);
+        }
+      });
+      // empty spaces left on the last page: the rest of its last row + whole free rows
+      var last = pages[pages.length - 1], lastRow = last[last.length - 1];
+      var empty = (lastRow && lastRow.items ? g.c - lastRow.items.length : 0);
+      var freeRows = 0; while (fits(hb)) { put({ items: [] }, hb); freeRows++; }
+      empty += freeRows * g.c;
+
       var pagesEl = document.getElementById('pages');
       pagesEl.innerHTML = '';
-      var nPages = Math.max(1, Math.ceil(picked.length / per));
-      for (var p = 0; p < nPages; p++) {
-        var page = el('div', 'page l-' + layoutEl.value), head = el('div', 'page-head');
+      pages.forEach(function (rows, p) {
+        var page = el('div', 'page'), head = el('div', 'page-head');
+        for (var k in sizes) page.style.setProperty(k, sizes[k]);
         head.appendChild(el('div', 't', titleEl.value.trim() || ' '));
         var right = [];
         if (shopEl.value === '1') right.push(SHOP);
-        if (nPages > 1) right.push('Page ' + (p + 1) + ' of ' + nPages);
+        if (pages.length > 1) right.push('Page ' + (p + 1) + ' of ' + pages.length);
         head.appendChild(el('div', 'shop', right.join(' · ')));
         page.appendChild(head);
-        var grid = el('div', 'grid');
-        for (var i = 0; i < per; i++) {
-          var it = picked[p * per + i];
-          grid.appendChild(it ? box(it) : el('div', 'box empty'));
-        }
-        page.appendChild(grid);
+        var gridEl = el('div', 'grid');
+        gridEl.style.gridTemplateColumns = 'repeat(' + g.c + ', 1fr)';
+        gridEl.style.gridTemplateRows = rows.map(function (r) { return (r.head != null ? (r.lvl === 2 ? SUB_MM : HEAD_MM) : hb).toFixed(2) + 'mm'; }).join(' ');
+        rows.forEach(function (r) {
+          if (r.head != null) { gridEl.appendChild(el('div', r.lvl === 2 ? 'sec-head sub' : 'sec-head', r.head)); return; }
+          r.items.forEach(function (it) { gridEl.appendChild(box(it)); });
+          for (var e = r.items.length; e < g.c; e++) gridEl.appendChild(el('div', 'box empty'));
+        });
+        page.appendChild(gridEl);
         pagesEl.appendChild(page);
-      }
+      });
+
       // how many to put: full pages, or how many more fill the last one
-      var c = document.getElementById('count'), n = picked.length, empty = nPages * per - n;
+      var c = document.getElementById('count'), nPages = pages.length, all = products().length;
+      var picked = products().filter(function (it) { return it.on; }).length;
       var allCb = document.getElementById('pickAll');
-      allCb.checked = n === ITEMS.length; allCb.indeterminate = n > 0 && n < ITEMS.length;
-      if (!ITEMS.length) { c.innerHTML = 'No items yet — use <b>＋ Add item</b> on the left (type the name or scan the barcode).'; }
+      allCb.checked = picked === all; allCb.indeterminate = picked > 0 && picked < all;
+      if (!all) { c.innerHTML = 'No items yet — use <b>＋ Add item</b> on the left (type the name or scan the barcode).'; }
       else if (!n) { c.innerHTML = 'No items ticked — tick items on the left.'; }
       else {
-        c.innerHTML = '<b>' + n + '</b> item' + (n > 1 ? 's' : '') + ' = <b>' + nPages + '</b> page' + (nPages > 1 ? 's' : '') +
-          ' (' + per + ' per page). ' +
-          (empty ? '<span class="tip">' + empty + ' empty space' + (empty > 1 ? 's' : '') + ' — add ' + empty + ' more item' + (empty > 1 ? 's' : '') +
-                   ' to fill the paper, or remove ' + (n - (nPages - 1) * per) + ' to save a page.</span>'
+        c.innerHTML = '<b>' + n + '</b> item' + (n > 1 ? 's' : '') +
+          (nSec ? ' in <b>' + nSec + '</b> section' + (nSec > 1 ? 's' : '') : '') +
+          ' = <b>' + nPages + '</b> page' + (nPages > 1 ? 's' : '') + (nSec ? '. ' : ' (' + per + ' per page). ') +
+          (empty ? '<span class="tip">' + empty + ' empty space' + (empty > 1 ? 's' : '') + ' — add ' + empty + ' more item' + (empty > 1 ? 's' : '') + ' to fill the paper.</span>'
                  : '✓ The paper is exactly full.');
-        if (nPages === 1 && empty) c.querySelector('.tip').textContent = empty + ' empty space' + (empty > 1 ? 's' : '') + ' — add ' + empty + ' more item' + (empty > 1 ? 's' : '') + ' to fill the paper.';
       }
       document.getElementById('printBtn').textContent = '🖨 Print A4' + (n ? ' (' + nPages + ' page' + (nPages > 1 ? 's' : '') + ')' : '');
+      saveDraft();
+    }
+
+    // ---- Keep the list through a page refresh: the items (in order, with
+    //      their ticks) are remembered in this browser until you Clear all ----
+    var DRAFT_KEY = 'pricelistDraft', draftReady = false;
+    function saveDraft() {
+      if (!draftReady) return;  // not before the saved list is back
+      try {
+        localStorage.setItem(DRAFT_KEY, JSON.stringify(ITEMS.map(function (it) {
+          return it.sec ? { sec: 1, title: it.title || '', lvl: it.lvl } : { id: it.id, on: it.on };
+        })));
+      } catch (e) {}
+    }
+    function readDraft() {
+      try { var d = JSON.parse(localStorage.getItem(DRAFT_KEY) || '[]'); return Array.isArray(d) ? d : []; }
+      catch (e) { return []; }
+    }
+    function restoreDraft() {
+      var draft = readDraft();
+      if (ITEMS.length || !draft.length) { draftReady = true; render(); return; }  // a new pick from Inventory / History wins
+      document.getElementById('count').textContent = 'Bringing back your list…';
+      var ids = draft.filter(function (x) { return !x.sec; }).map(function (x) { return x.id; });
+      fetch('/labels/items?ids=' + ids.join(','), { credentials: 'same-origin' })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          var byId = {}; (d.products || []).forEach(function (p) { byId[p.id] = p; });
+          draft.forEach(function (x) {  // same order, sections in their places
+            if (x.sec) { var s = { sec: true, title: x.title || '', lvl: x.lvl }; ITEMS.push(s); addPickRow(s); return; }
+            var p = byId[x.id]; if (!p) return;
+            var it = { id: p.id, name: p.name, price: p.selling_price, unit: p.unit_name, barcode: p.barcode, barcode_uri: p.barcode_uri };
+            ITEMS.push(it); addPickRow(it);
+            if (x.on === false) { it.on = false; it.cb.checked = false; it.lab.classList.add('off'); }
+          });
+          updateAllN();
+        })
+        .catch(function () {})
+        .finally(function () { draftReady = true; render(); });
+    }
+    function clearAll() {
+      if (!ITEMS.length) return;
+      if (!confirm('Remove all ' + products().length + ' items (and section titles) from the paper?')) return;
+      ITEMS.length = 0; list.innerHTML = '';
+      updateAllN();
+      render();
+      if (window.refreshAddList) window.refreshAddList();
+      document.getElementById('addQ').focus();
     }
 
     titleEl.addEventListener('input', function () { save(); render(); });
-    layoutEl.addEventListener('change', function () { save(); render(); });
+    layoutEl.addEventListener('change', function () { save(); render(); if (layoutEl.value === 'custom') colsEl.focus(); });
+    [colsEl, rowsEl].forEach(function (inp) { inp.addEventListener('input', function () { save(); render(); }); });
     shopEl.addEventListener('change', function () { save(); render(); });
+    textEl.addEventListener('change', function () { save(); render(); });
 
     function printList() {
       if (!ITEMS.some(function (it) { return it.on; })) { alert('No items ticked — tick at least one item.'); return; }
       if (!titleEl.value.trim() && !confirm('No page title yet (e.g. PLUMBING SUPPLIES). Print without a title?')) { titleEl.focus(); return; }
+      saveHistory();
       window.print();
     }
+    if (PRESET) save();  // a sheet opened from History: its title / layout stay after a refresh
+    // A refresh reloads the plain page (not the Inventory pick / History sheet
+    // again), so the list you've been working on comes back as you left it.
+    try { history.replaceState(null, '', '/products/pricelist'); } catch (e) {}
     render();
+    restoreDraft();
   </script>
 </body>
 </html>

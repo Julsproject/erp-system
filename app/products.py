@@ -2850,9 +2850,26 @@ def _label_products(db: Session, ids: list[str]) -> list:
 
 
 @router.get("/products/pricelist", response_class=HTMLResponse)
-def pricelist_empty(request: Request, db: Session = Depends(get_db), user=Depends(get_current_user)):
-    """The A4 price list with no items yet — add them with "＋ Add item"."""
-    return print_pricelist(request, ids=[], back="/labels", db=db, user=user)
+def pricelist_empty(request: Request, h: int = 0, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """The A4 price list with no items yet — add them with "＋ Add item".
+    ?h=<id> reopens a sheet from the print history, items in the same order
+    (today's prices; items deleted or made inactive since are left out)."""
+    if not user:
+        return RedirectResponse("/login", status_code=302)
+    if not is_staff(user):
+        return RedirectResponse("/products", status_code=302)
+    saved = db.get(models.PricelistPrint, h) if h else None
+    if not saved:
+        return _render_pricelist(request, db, user, [], "/labels")
+    # ids, and {"s": title} for section headings ({"s": title, "l": 2} = a sub-title)
+    entries = json.loads(saved.product_ids or "[]")
+    ids = [x for x in entries if isinstance(x, int)]
+    by_id = {p.id: p for p in _label_products(db, [str(i) for i in ids])}
+    rows = [by_id[x] if isinstance(x, int) else {"sec": True, "title": x.get("s", ""), "lvl": 2 if x.get("l") == 2 else 1}
+            for x in entries if not isinstance(x, int) or x in by_id]
+    preset = {"title": saved.title or "", "layout": saved.layout, "text_size": saved.text_size,
+              "show_shop": saved.show_shop, "missing": len(ids) - len(by_id)}
+    return _render_pricelist(request, db, user, rows, "/labels", preset=preset)
 
 
 @router.post("/products/pricelist", response_class=HTMLResponse)
@@ -2865,8 +2882,13 @@ def print_pricelist(request: Request, ids: list[str] = Form([]), back: str = For
     if not is_staff(user):
         return RedirectResponse("/products", status_code=302)
     back = safe_back_url(back, "/products")
-    products = _label_products(db, ids)  # may be empty: add items on the page itself
-    items = [{
+    return _render_pricelist(request, db, user, _label_products(db, ids), back)
+
+
+def _render_pricelist(request, db, user, products, back, preset=None):
+    """The A4 price list page. `preset` = a saved print reopened from history
+    (its title / layout / text size / shop name), else the page's last-used ones."""
+    items = [p if isinstance(p, dict) else {  # a dict = a section heading from History
         "id": p.id,
         "name": p.name,
         "price": float(p.selling_price or 0),
@@ -2874,10 +2896,68 @@ def print_pricelist(request: Request, ids: list[str] = Form([]), back: str = For
         "barcode": p.barcode,
         "barcode_uri": _barcode_data_uri(p.barcode),
     } for p in products]
+    history = (db.query(models.PricelistPrint)
+               .order_by(models.PricelistPrint.created_at.desc(), models.PricelistPrint.id.desc())
+               .limit(50).all())
     return templates.TemplateResponse(
         "products/pricelist.html",
-        {"request": request, "app_name": request.app.title, "user": user, "items": items, "back": back},
+        {"request": request, "app_name": request.app.title, "user": user, "items": items, "back": back,
+         "preset": preset, "history": history},
     )
+
+
+@router.post("/products/pricelist/history")
+async def pricelist_save_history(request: Request, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Called by "Print A4": remember this sheet. Printing the same sheet
+    again (same title, layout, items) just moves it to the top."""
+    if not user or not is_staff(user):
+        return JSONResponse({"ok": False, "error": "Please sign in again."}, status_code=401)
+    try:
+        d = await request.json()
+        # product ids, plus section titles as {"s": "SHAFTING"} (a sub-title
+        # under the one above adds "l": 2), in paper order
+        ids = []
+        for x in d.get("ids", [])[:600]:
+            if isinstance(x, dict):
+                sec = {"s": str(x.get("s") or "").strip()[:80]}
+                if x.get("l") == 2:
+                    sec["l"] = 2
+                ids.append(sec)
+            else:
+                ids.append(int(x))
+        n_items = sum(1 for x in ids if isinstance(x, int))
+        layout = str(d.get("layout", ""))[:10]
+        c, r = (int(x) for x in layout.split("x"))
+        assert n_items and 1 <= c <= 6 and 1 <= r <= 14
+    except Exception:
+        return JSONResponse({"ok": False, "error": "Nothing to save."}, status_code=400)
+    title = (str(d.get("title") or "").strip()[:120]) or None
+    text_size = str(d.get("text_size") or "1")[:10]
+    show_shop = bool(d.get("show_shop", True))
+    ids_json = json.dumps(ids)
+    last = (db.query(models.PricelistPrint)
+            .order_by(models.PricelistPrint.created_at.desc(), models.PricelistPrint.id.desc()).first())
+    if last and last.title == title and last.layout == layout and last.product_ids == ids_json:
+        last.created_at = func.now()
+        last.text_size, last.show_shop = text_size, show_shop
+        row = last
+    else:
+        row = models.PricelistPrint(title=title, layout=layout, text_size=text_size, show_shop=show_shop,
+                                    product_ids=ids_json, item_count=n_items, created_by=user.id)
+        db.add(row)
+    db.commit()
+    return {"ok": True, "id": row.id}
+
+
+@router.post("/products/pricelist/history/{print_id}/delete")
+def pricelist_delete_history(print_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    if not user or not is_staff(user):
+        return JSONResponse({"ok": False, "error": "Please sign in again."}, status_code=401)
+    row = db.get(models.PricelistPrint, print_id)
+    if row:
+        db.delete(row)
+        db.commit()
+    return {"ok": True}
 
 
 @router.get("/labels/custom", response_class=HTMLResponse)
@@ -2941,6 +3021,23 @@ def label_item(id: int = 0, db: Session = Depends(get_db), user=Depends(get_curr
         "unit_name": p.unit_type.name if p.unit_type else "",
         "barcode": p.barcode, "barcode_uri": _barcode_data_uri(p.barcode),
     }}
+
+
+@router.get("/labels/items")
+def label_items(ids: str = "", db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """Several items' label data in the order given (ids=3,1,2) — the A4
+    price list uses it to bring back your list after a page refresh, with
+    today's prices. Inactive / deleted items are left out."""
+    if not user or not is_staff(user):
+        return JSONResponse({"ok": False, "error": "Please sign in again."}, status_code=401)
+    order = [int(i) for i in ids.split(",") if i.strip().isdigit()][:500]
+    by_id = {p.id: p for p in _label_products(db, [str(i) for i in order])}
+    return {"ok": True, "products": [{
+        "id": p.id, "name": p.name,
+        "selling_price": float(p.selling_price or 0),
+        "unit_name": p.unit_type.name if p.unit_type else "",
+        "barcode": p.barcode, "barcode_uri": _barcode_data_uri(p.barcode),
+    } for p in (by_id[i] for i in order if i in by_id)]}
 
 
 @router.get("/labels/barcode-owner")

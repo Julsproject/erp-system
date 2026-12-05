@@ -1461,6 +1461,24 @@ class Notification(Base):
     resolved_at = Column(DateTime(timezone=True), nullable=True)
 
 
+class PricelistPrint(Base):
+    """One "Print A4" of the price list, so it can be opened and printed
+    again (with today's prices). product_ids is a JSON list in paper order."""
+    __tablename__ = "pricelist_prints"
+
+    id = Column(Integer, primary_key=True)
+    title = Column(String(120), nullable=True)
+    layout = Column(String(10), nullable=False)          # "4x6" = 4 across, 6 down
+    text_size = Column(String(10), nullable=False, server_default="1")
+    show_shop = Column(Boolean, nullable=False, server_default="true")
+    product_ids = Column(Text, nullable=False)
+    item_count = Column(Integer, nullable=False, server_default="0")
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+
+    creator = relationship("User")
+
+
 class SaleDraft(Base):
     """A POS sale parked mid-entry, to be picked up later.
 
