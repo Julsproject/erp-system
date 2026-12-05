@@ -15,13 +15,14 @@ from starlette.middleware.sessions import SessionMiddleware
 from . import (
     accounting, activity, audit, backup, banking, cheque_books, credits, customers, dashboard, deliveries,
     display, encoders, expenses, inventory_adjustments, models, unit_change, notifications, payments, pdc, pos, products, purchases, quotations,
-    reports, sales, shelves, shifts, si_numbers, stock_count, suppliers, users,
+    reports, sales, scanner, shelves, shifts, si_numbers, stock_count, suppliers, users,
 )
 from . import settings as settings_module   # app/settings.py — the Settings UI router
 from . import settings_store
 from .auth import verify_password
 from .config import settings
 from .database import SessionLocal, get_db
+from .deps import safe_back_url
 from .templating import templates
 
 app = FastAPI(title=settings.app_name)
@@ -135,6 +136,7 @@ app.include_router(banking.router)
 app.include_router(notifications.router)
 app.include_router(shifts.router)
 app.include_router(stock_count.router)
+app.include_router(scanner.router)
 app.include_router(inventory_adjustments.router)
 app.include_router(unit_change.router)
 app.include_router(shelves.router)
@@ -163,10 +165,12 @@ def favicon():
 
 
 @app.get("/login", response_class=HTMLResponse)
-def login_form(request: Request):
+def login_form(request: Request, next: str = ""):
+    # `next`: where to go after signing in, e.g. the phone scanner (/scan)
+    # sends a signed-out phone here and wants it back afterwards.
     return templates.TemplateResponse(
         "login.html",
-        {"request": request, "app_name": request.app.title, "error": None},
+        {"request": request, "app_name": request.app.title, "error": None, "next": safe_back_url(next, "")},
     )
 
 
@@ -175,6 +179,7 @@ def login_submit(
     request: Request,
     username: str = Form(...),
     password: str = Form(...),
+    next: str = Form(""),
     db: Session = Depends(get_db),
 ):
     user = db.query(models.User).filter_by(username=username, is_active=True).first()
@@ -190,6 +195,7 @@ def login_submit(
                 "request": request,
                 "app_name": request.app.title,
                 "error": "Invalid username or password.",
+                "next": safe_back_url(next, ""),
             },
             status_code=status.HTTP_401_UNAUTHORIZED,
         )
@@ -201,7 +207,7 @@ def login_submit(
     db.commit()
     # The wall screen signs in once and is left running — land it on the
     # display rather than a dashboard it isn't allowed to open.
-    landing = "/display" if (user.role or "").lower() == "display" else "/"
+    landing = "/display" if (user.role or "").lower() == "display" else safe_back_url(next, "/")
     return RedirectResponse(landing, status_code=status.HTTP_302_FOUND)
 
 

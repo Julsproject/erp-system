@@ -25,6 +25,7 @@
     </div>
     <p class="login-sub">Sign in to continue</p>
     {% if error %}<div class="alert">{{ error }}</div>{% endif %}
+    {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
     <label>Username
       <input name="username" autocomplete="username" autofocus required>
     </label>

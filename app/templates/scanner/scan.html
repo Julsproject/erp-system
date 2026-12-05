@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1f3a5f">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Scanner">
+  <link rel="icon" type="image/png" href="/static/img/favicon-64.png">
+  <link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png">
+  <title>Scanner · {{ app_name }}</title>
+  <style>
+    :root {
+      --ink:#16202c; --muted:#66758a; --line:#e2e7ee; --bg:#f3f5f8; --card:#fff;
+      --brand:#1f3a5f; --accent:#2563eb; --accent-tint:#e8f0fe;
+      --ok:#15803d; --ok-tint:#e7f6ec; --warn:#a15c00; --warn-tint:#fff4de;
+      --bad:#b42318; --bad-tint:#fdecea;
+    }
+    * { box-sizing:border-box; }
+    html, body { margin:0; background:var(--bg); color:var(--ink);
+      font-family:-apple-system, "Segoe UI", Roboto, system-ui, sans-serif; font-size:16px; }
+    body { padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+    .top { background:var(--brand); color:#fff; padding:10px 14px; display:flex; align-items:center; justify-content:space-between; gap:10px; }
+    .top b { font-size:16px; }
+    .top .who { font-size:13px; opacity:.85; }
+    .top a { color:#fff; font-size:13px; text-decoration:none; opacity:.9; margin-left:12px; }
+    .wrap { max-width:520px; margin:0 auto; padding:12px; }
+    .scanbar { position:sticky; top:0; z-index:5; background:var(--bg); padding:2px 0 10px; }
+    .scanrow { display:flex; gap:8px; }
+    .scanbox { flex:1; display:flex; align-items:center; gap:8px; background:#fff; border:2px solid var(--accent);
+      border-radius:12px; padding:0 12px; height:52px; }
+    .scanbox svg { width:24px; height:24px; flex:none; color:var(--accent); }
+    .scanbox input { flex:1; border:0; outline:0; font-size:18px; background:transparent; min-width:0; color:var(--ink); }
+    .kbd { width:52px; height:52px; border-radius:12px; border:1px solid var(--line); background:#fff; color:var(--muted);
+      display:flex; align-items:center; justify-content:center; }
+    .kbd.on { background:var(--accent-tint); color:var(--accent); border-color:var(--accent); }
+    .kbd svg { width:24px; height:24px; }
+    .hint { font-size:13px; color:var(--muted); margin:6px 2px 0; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:12px; }
+    .name { font-size:19px; font-weight:600; margin:0 0 4px; line-height:1.3; }
+    .code { font-size:13px; color:var(--muted); font-family:ui-monospace, Consolas, monospace; }
+    .pills { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+    .pill { font-size:12px; font-weight:600; padding:3px 9px; border-radius:999px; background:#eef1f5; color:#3d4b5e; }
+    .pill.ok { background:var(--ok-tint); color:var(--ok); }
+    .pill.warn { background:var(--warn-tint); color:var(--warn); }
+    .pill.bad { background:var(--bad-tint); color:var(--bad); }
+    .tiles { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:12px; }
+    .tile { background:var(--bg); border-radius:10px; padding:10px; }
+    .tile .l { font-size:12px; color:var(--muted); }
+    .tile .v { font-size:22px; font-weight:700; margin-top:2px; line-height:1.2; word-break:break-word; }
+    .tile .v.small { font-size:17px; }
+    .tile.bad .v { color:var(--bad); }
+    .rows { margin-top:10px; }
+    .row { display:flex; justify-content:space-between; gap:10px; padding:8px 0; border-bottom:1px solid var(--line); font-size:15px; }
+    .row:last-child { border-bottom:0; }
+    .row .k { color:var(--muted); }
+    .row .r { text-align:right; }
+    .sec { font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:14px 0 4px; }
+    .btns { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:12px; }
+    .btn { display:flex; align-items:center; justify-content:center; height:46px; border-radius:10px; border:1px solid var(--line);
+      background:#fff; color:var(--ink); font-size:15px; font-weight:600; text-decoration:none; cursor:pointer; padding:0 10px; text-align:center; }
+    .btn.primary { background:var(--brand); color:#fff; border-color:var(--brand); }
+    .btn.full { grid-column:1 / -1; }
+    .btn:disabled { opacity:.5; }
+    .banner { border-radius:10px; padding:10px 12px; margin-bottom:10px; font-size:15px; }
+    .banner b { display:block; margin-bottom:2px; }
+    .banner.warn { background:var(--warn-tint); color:var(--warn); }
+    .banner.ok { background:var(--ok-tint); color:var(--ok); }
+    .banner.bad { background:var(--bad-tint); color:var(--bad); }
+    .search { width:100%; height:46px; border:1px solid var(--line); border-radius:10px; padding:0 12px; font-size:16px; }
+    .list { margin-top:8px; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+    .item { display:block; width:100%; text-align:left; background:#fff; border:0; border-bottom:1px solid var(--line); padding:10px 12px; font-size:15px; color:var(--ink); cursor:pointer; }
+    .item:last-child { border-bottom:0; }
+    .item.sel { background:var(--accent-tint); }
+    .item small { display:block; color:var(--muted); font-size:12px; margin-top:2px; }
+    .note { width:100%; min-height:60px; border:1px solid var(--line); border-radius:10px; padding:8px 10px; font-size:15px; font-family:inherit; margin-top:8px; }
+    .empty { text-align:center; color:var(--muted); padding:40px 10px; }
+    .empty svg { width:56px; height:56px; color:#b8c2cf; }
+    .recent .item { font-size:14px; }
+    .err { color:var(--bad); font-size:14px; margin-top:8px; }
+    .busy { opacity:.55; }
+    .tabs { display:grid; grid-template-columns:repeat(3, 1fr); gap:6px; margin-bottom:10px; }
+    .tab { height:40px; border-radius:10px; border:1px solid var(--line); background:#fff; color:var(--muted); font-size:15px; font-weight:600; cursor:pointer; }
+    .tab.on { background:var(--brand); border-color:var(--brand); color:#fff; }
+    .qrow { display:flex; align-items:center; gap:8px; padding:6px 0; }
+    .qrow .u { flex:1; font-size:15px; }
+    .qrow input { width:96px; height:46px; text-align:center; font-size:20px; font-weight:700; border:1px solid var(--line); border-radius:10px; }
+    .step { width:46px; height:46px; border-radius:10px; border:1px solid var(--line); background:#fff; font-size:22px; color:var(--ink); cursor:pointer; }
+    .tot { display:flex; justify-content:space-between; align-items:baseline; margin-top:8px; padding-top:8px; border-top:1px solid var(--line); }
+    .tot b { font-size:18px; }
+    .var-short { color:var(--bad); font-weight:600; }
+    .var-over { color:var(--warn); font-weight:600; }
+    .var-ok { color:var(--ok); font-weight:600; }
+    .sel { width:100%; height:46px; border:1px solid var(--line); border-radius:10px; padding:0 10px; font-size:16px; background:#fff; }
+    .item .tick { float:right; color:var(--ok); font-weight:700; }
+  </style>
+</head>
+<body>
+  <div class="top">
+    <div><b>Scanner</b> <span class="who">· {{ user.username }}</span></div>
+    <div><a href="/">Full menu</a><a href="/logout">Sign out</a></div>
+  </div>
+
+  <div class="wrap">
+    <div class="tabs" role="tablist">
+      <button class="tab" data-mode="check" role="tab">Check</button>
+      <button class="tab" data-mode="count" role="tab">Count</button>
+      <button class="tab" data-mode="shelf" role="tab">Shelf</button>
+    </div>
+    <div class="scanbar">
+      <form class="scanrow" id="scanForm" autocomplete="off">
+        <label class="scanbox">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 8v8M10 8v8M13 8v8M17 8v8"/></svg>
+          <input id="scan" name="code" inputmode="none" enterkeyhint="search" autocapitalize="off" autocorrect="off" spellcheck="false"
+                 placeholder="Scan a barcode">
+        </label>
+        <button type="button" class="kbd" id="kbdBtn" title="Type instead" aria-label="Type instead">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>
+        </button>
+      </form>
+      <p class="hint" id="hint">Scan with the Bluetooth scanner, or tap the keyboard to type a name or code.</p>
+    </div>
+
+    <div id="out">
+      <div class="empty">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 8v8M10 8v8M13 8v8M17 8v8"/></svg>
+        <p>Ready — scan an item.</p>
+      </div>
+    </div>
+
+    <div id="recentWrap" class="recent" style="display:none;">
+      <div class="sec">Recent scans</div>
+      <div class="list" id="recent"></div>
+    </div>
+  </div>
+
+<script>
+const CAN_ASSIGN = {{ 'true' if can_assign else 'false' }};
+const IS_ADMIN = {{ 'true' if is_admin else 'false' }};
+const START_CODE = {{ start_code|tojson }};
+const START_ID = {{ start_id|int }};
+
+const scan = document.getElementById('scan');
+const out = document.getElementById('out');
+const kbdBtn = document.getElementById('kbdBtn');
+let recent = [];
+try { recent = JSON.parse(sessionStorage.getItem('scanRecent') || '[]'); } catch (e) { recent = []; }
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function buzz(ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {} }
+function focusScan() { scan.focus({preventScroll: true}); }
+
+// Keyboard toggle: with inputmode="none" the phone's own keyboard stays
+// hidden, so it doesn't cover the screen while the Bluetooth scanner types.
+kbdBtn.addEventListener('click', () => {
+  const typing = scan.getAttribute('inputmode') === 'none';
+  scan.setAttribute('inputmode', typing ? 'text' : 'none');
+  scan.placeholder = typing ? 'Type a name or code' : 'Scan a barcode';
+  kbdBtn.classList.toggle('on', typing);
+  scan.blur(); setTimeout(focusScan, 30);
+});
+
+// A scan lands wherever the cursor is. If nothing is being typed into, send
+// the keys to the scan box so a scan is never lost.
+document.addEventListener('keydown', e => {
+  const a = document.activeElement;
+  const typing = a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT');
+  if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key.length === 1) { scan.value += e.key; e.preventDefault(); focusScan(); }
+  else if (e.key === 'Enter' && scan.value) { e.preventDefault(); submitScan(); }
+});
+
+// A Bluetooth scanner "types" a whole code in a few milliseconds and ends
+// with Enter; a person never types that fast. So a burst like that inside
+// any OTHER box (a quantity, a search) is a scan, not typing: put that box
+// back the way it was and handle the code as a scan.
+const burst = {keys: '', last: 0, el: null, before: ''};
+document.addEventListener('keydown', e => {
+  const now = performance.now();
+  const el = e.target;
+  if (el === scan || !(el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) { burst.keys = ''; return; }
+  if (e.key.length === 1) {
+    if (now - burst.last > 50 || burst.el !== el) { burst.keys = ''; burst.el = el; burst.before = el.value; }
+    burst.keys += e.key; burst.last = now;
+  } else if ((e.key === 'Enter' || e.key === 'Tab') && burst.keys.length >= 4 && now - burst.last < 50) {
+    e.preventDefault(); e.stopImmediatePropagation();
+    const code = burst.keys; burst.keys = '';
+    el.value = burst.before;
+    el.dispatchEvent(new Event('input', {bubbles: true}));
+    handleScan(code);
+  } else { burst.keys = ''; }
+}, true);
+
+document.getElementById('scanForm').addEventListener('submit', e => { e.preventDefault(); submitScan(); });
+// Some scanners end with Tab instead of Enter.
+scan.addEventListener('keydown', e => { if (e.key === 'Tab' && scan.value.trim()) { e.preventDefault(); submitScan(); } });
+
+function submitScan() {
+  const code = scan.value.trim();
+  scan.value = '';
+  if (!code) return;
+  handleScan(code);
+}
+
+// ---- modes ----------------------------------------------------------------
+let mode = sessionStorage.getItem('scanMode') || 'check';
+const HINTS = {
+  check: 'Scan with the Bluetooth scanner, or tap the keyboard to type a name or code.',
+  count: 'Scan an item and type how many you counted, or scan every piece of it. Then scan the next item.',
+  shelf: 'Pick the shelf you are standing at, then scan each item on it.',
+};
+function setMode(m) {
+  mode = m;
+  try { sessionStorage.setItem('scanMode', m); } catch (e) {}
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.mode === m));
+  document.getElementById('hint').textContent = HINTS[m];
+  document.getElementById('recentWrap').style.display = (m === 'check' && recent.length) ? '' : 'none';
+  if (m === 'check') out.innerHTML = '<div class="empty"><p>Ready — scan an item.</p></div>';
+  if (m === 'count') countHome();
+  if (m === 'shelf') shelfHome();
+  focusScan();
+}
+document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => setMode(t.dataset.mode)));
+
+function handleScan(code) {
+  if (mode === 'count') return countScan(code);
+  if (mode === 'shelf') return shelfScan(code);
+  lookup({code});
+}
+
+async function getJSON(url, opts) {
+  const r = await fetch(url, Object.assign({credentials: 'same-origin', headers: {'Content-Type': 'application/json'}}, opts || {}));
+  if (r.status === 401) { location.href = '/login?next=' + encodeURIComponent('/scan'); throw new Error('signed out'); }
+  return r.json();
+}
+
+let lookupSeq = 0;
+async function lookup(q) {
+  const seq = ++lookupSeq;
+  out.classList.add('busy');
+  try {
+    const params = q.id ? 'id=' + q.id : 'code=' + encodeURIComponent(q.code);
+    const d = await getJSON('/scan/lookup?' + params);
+    if (seq !== lookupSeq) return;
+    if (!d.ok) { out.innerHTML = '<div class="card"><div class="err">' + esc(d.error || 'Something went wrong.') + '</div></div>'; buzz([80, 60, 80]); return; }
+    if (d.found) { showItem(d.product); buzz(40); remember(d.product); }
+    else { showUnknown(d); buzz([80, 60, 80]); }
+  } catch (e) {
+    if (seq === lookupSeq && e.message !== 'signed out') out.innerHTML = '<div class="card"><div class="err">No connection to the ERP. Check the Wi-Fi and scan again.</div></div>';
+  } finally {
+    if (seq === lookupSeq) { out.classList.remove('busy'); window.scrollTo(0, 0); focusScan(); }
+  }
+}
+
+function remember(p) {
+  recent = [{id: p.id, name: p.name, stock: p.stock}].concat(recent.filter(r => r.id !== p.id)).slice(0, 6);
+  try { sessionStorage.setItem('scanRecent', JSON.stringify(recent)); } catch (e) {}
+  drawRecent();
+}
+function drawRecent() {
+  const wrap = document.getElementById('recentWrap');
+  wrap.style.display = (recent.length && mode === 'check') ? '' : 'none';
+  document.getElementById('recent').innerHTML = recent.map(r =>
+    '<button class="item" data-id="' + r.id + '">' + esc(r.name) + '<small>' + esc(r.stock) + '</small></button>').join('');
+}
+document.getElementById('recent').addEventListener('click', e => {
+  const b = e.target.closest('[data-id]'); if (b) lookup({id: b.dataset.id});
+});
+
+function showItem(p, notice) {
+  const pills = [];
+  if (!p.active) pills.push('<span class="pill bad">Archived</span>');
+  if (p.out) pills.push('<span class="pill bad">Out of stock</span>');
+  else if (p.low) pills.push('<span class="pill warn">Low stock</span>');
+  if (p.mover_label && !p.service) pills.push('<span class="pill ' + (p.mover === 'fast' ? 'ok' : '') + '">' + esc(p.mover_label) + '</span>');
+  if (p.no_restock) pills.push('<span class="pill">Order on request</span>');
+  if (p.shelf) pills.push('<span class="pill">' + esc(p.shelf) + '</span>');
+
+  const main = p.prices[0];
+  let h = notice || '';
+  h += '<div class="card">';
+  h += '<p class="name">' + esc(p.name) + '</p>';
+  h += '<div class="code">' + (p.barcode ? esc(p.barcode) : 'No barcode on file') + '</div>';
+  h += '<div class="pills">' + pills.join('') + '</div>';
+  h += '<div class="tiles">';
+  h += '<div class="tile' + (p.out ? ' bad' : '') + '"><div class="l">In stock</div><div class="v' + (p.stock.length > 12 ? ' small' : '') + '">' + esc(p.stock) + '</div></div>';
+  h += '<div class="tile"><div class="l">Price ' + esc(main.label) + '</div><div class="v">' + (main.set ? esc(main.price) : '<span style="font-size:15px;color:var(--warn)">not set</span>') + '</div></div>';
+  h += '</div>';
+
+  const rows = [];
+  p.prices.slice(1).forEach(pr => rows.push(['Price ' + pr.label, pr.price]));
+  if (p.days_left != null) rows.push(['Lasts about', p.days_left + (p.days_left === 1 ? ' day' : ' days') + ' at recent sales']);
+  if (p.last_delivery) {
+    rows.push(['Last delivery', p.last_delivery.date + ' · ' + p.last_delivery.qty]);
+    if (p.last_delivery.supplier) rows.push(['Supplier', p.last_delivery.supplier]);
+    if (p.last_delivery.cost) rows.push(['Last cost', p.last_delivery.cost]);
+  }
+  if (p.cost) rows.push(['Cost on file', p.cost]);
+  if (rows.length) h += '<div class="rows">' + rows.map(r => '<div class="row"><span class="k">' + esc(r[0]) + '</span><span class="r">' + esc(r[1]) + '</span></div>').join('') + '</div>';
+
+  if (p.linked.length) {
+    h += '<div class="sec">Linked items</div><div class="list">';
+    p.linked.forEach(l => { h += '<button class="item" data-id="' + l.id + '">' + esc(l.name) + '<small>' + esc(l.role) + ' · ' + esc(l.stock) + '</small></button>'; });
+    h += '</div>';
+  }
+
+  if (CAN_ASSIGN) {
+    h += '<div class="btns">';
+    h += '<button class="btn" id="chgBtn">' + (p.barcode ? 'Change barcode' : 'Set barcode') + '</button>';
+    h += '<form method="post" action="/products/labels" target="_blank" style="display:contents"><input type="hidden" name="ids" value="' + p.id + '"><input type="hidden" name="back" value="/scan"><button class="btn">Print label</button></form>';
+    h += '<a class="btn full" href="/scan/stock-card/' + p.id + '">Stock card</a>';
+    h += '</div>';
+  }
+  h += '</div>';
+  out.innerHTML = h;
+
+  out.querySelectorAll('.list [data-id]').forEach(b => b.addEventListener('click', () => lookup({id: b.dataset.id})));
+  const chg = document.getElementById('chgBtn');
+  if (chg) chg.addEventListener('click', () => showChange(p));
+}
+
+// "Change barcode": the next scan becomes this item's new barcode.
+function showChange(p) {
+  let h = '<div class="card">';
+  h += '<p class="name">' + esc(p.name) + '</p>';
+  h += '<div class="code">Now: ' + (p.barcode ? esc(p.barcode) : 'no barcode') + '</div>';
+  h += '<div class="sec">Scan the new barcode</div>';
+  h += '<input class="search" id="newCode" placeholder="Scan or type the new code" autocomplete="off" autocapitalize="off" spellcheck="false">';
+  h += '<div class="err" id="chgErr"></div>';
+  h += '<div class="btns"><button class="btn" id="cancelChg">Cancel</button><button class="btn primary" id="saveChg">Save barcode</button></div>';
+  h += '</div>';
+  out.innerHTML = h;
+  const inp = document.getElementById('newCode');
+  inp.focus();
+  const save = () => assign(p.id, inp.value.trim(), document.getElementById('chgErr'));
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter' || (e.key === 'Tab' && inp.value.trim())) { e.preventDefault(); save(); } });
+  document.getElementById('saveChg').addEventListener('click', save);
+  document.getElementById('cancelChg').addEventListener('click', () => lookup({id: p.id}));
+}
+
+async function assign(productId, code, errEl) {
+  errEl.textContent = '';
+  if (!code) { errEl.textContent = 'Scan a barcode first.'; return; }
+  try {
+    const d = await getJSON('/scan/assign', {method: 'POST', body: JSON.stringify({product_id: productId, code})});
+    if (!d.ok) { errEl.textContent = d.error || 'Could not save.'; buzz([80, 60, 80]); return; }
+    buzz(40);
+    remember(d.product);
+    const msg = d.replaced ? 'Barcode saved — replaced ' + d.replaced + '.' : 'Barcode saved.';
+    showItem(d.product, '<div class="banner ok"><b>' + esc(msg) + '</b>Scanning it now brings up this item.</div>');
+    focusScan();
+  } catch (e) { if (e.message !== 'signed out') errEl.textContent = 'No connection to the ERP. Try again.'; }
+}
+
+function showUnknown(d) {
+  let h = '';
+  if (d.matches && d.matches.length) {
+    h += '<div class="card"><div class="sec" style="margin-top:0">Items named “' + esc(d.code) + '”</div><div class="list" id="nameHits">';
+    d.matches.forEach(m => { h += '<button class="item" data-id="' + m.id + '">' + esc(m.name) + '<small>' + esc(m.stock) + (m.barcode ? ' · ' + esc(m.barcode) : '') + '</small></button>'; });
+    h += '</div></div>';
+  }
+  h += '<div class="card">';
+  h += '<div class="banner warn"><b>Not on file</b>No item has the barcode <span class="code">' + esc(d.code) + '</span>.</div>';
+  if (d.flag) {
+    h += '<div class="banner ok" style="font-size:14px">Already flagged for the admin by ' + esc(d.flag.by || 'someone') + (d.flag.at ? ' · ' + esc(d.flag.at.replace('T', ' ')) : '') + (d.flag.note ? '<br>Note: ' + esc(d.flag.note) : '') + '</div>';
+  }
+  if (CAN_ASSIGN) {
+    h += '<div class="sec">Which item is it?</div>';
+    h += '<input class="search" id="pick" placeholder="Search item name" autocomplete="off">';
+    h += '<div class="list" id="pickList" style="display:none"></div>';
+    h += '<div class="err" id="asgErr"></div>';
+    h += '<div class="btns"><button class="btn primary full" id="asgBtn">Assign barcode</button></div>';
+    if (IS_ADMIN) h += '<div class="btns"><a class="btn full" href="/products/new?barcode=' + encodeURIComponent(d.code) + '">Add as a new item</a></div>';
+    if (d.flag) h += '<div class="btns"><button class="btn full" id="dismissBtn">Dismiss the flag</button></div>';
+  }
+  if (!d.flag) {
+    h += '<div class="sec">' + (CAN_ASSIGN ? 'Or leave it for the admin' : 'Leave it for the admin') + '</div>';
+    h += '<textarea class="note" id="flagNote" placeholder="Note (optional): what the item is, where it was"></textarea>';
+    h += '<div class="err" id="flagErr"></div>';
+    h += '<div class="btns"><button class="btn full" id="flagBtn">Flag for admin</button></div>';
+  }
+  h += '</div>';
+  out.innerHTML = h;
+
+  const hits = document.getElementById('nameHits');
+  if (hits) hits.addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) lookup({id: b.dataset.id}); });
+
+  if (CAN_ASSIGN) {
+    let picked = null, t = null;
+    const pick = document.getElementById('pick'), list = document.getElementById('pickList');
+    pick.addEventListener('input', () => {
+      clearTimeout(t); picked = null;
+      const q = pick.value.trim();
+      if (!q) { list.style.display = 'none'; return; }
+      t = setTimeout(async () => {
+        const r = await getJSON('/scan/search?q=' + encodeURIComponent(q));
+        if (pick.value.trim() !== q) return;
+        list.style.display = '';
+        list.innerHTML = r.items.length ? r.items.map(m => '<button class="item" data-id="' + m.id + '">' + esc(m.name) + '<small>' + esc(m.stock) + (m.barcode ? ' · has ' + esc(m.barcode) : '') + '</small></button>').join('')
+          : '<div class="item" style="cursor:default;color:var(--muted)">No item matches.</div>';
+      }, 200);
+    });
+    list.addEventListener('click', e => {
+      const b = e.target.closest('[data-id]'); if (!b) return;
+      picked = b.dataset.id;
+      list.querySelectorAll('.item').forEach(x => x.classList.toggle('sel', x === b));
+      const had = b.querySelector('small').textContent.includes('· has ');
+      document.getElementById('asgErr').textContent = had ? 'This item already has a barcode — saving replaces it.' : '';
+    });
+    document.getElementById('asgBtn').addEventListener('click', () => {
+      const err = document.getElementById('asgErr');
+      if (!picked) { err.textContent = 'Pick the item from the list first.'; return; }
+      assign(picked, d.code, err);
+    });
+    const dis = document.getElementById('dismissBtn');
+    if (dis) dis.addEventListener('click', async () => {
+      await getJSON('/scan/flag/dismiss', {method: 'POST', body: JSON.stringify({code: d.code})});
+      lookup({code: d.code});
+    });
+  }
+
+  const flagBtn = document.getElementById('flagBtn');
+  if (flagBtn) flagBtn.addEventListener('click', async () => {
+    const err = document.getElementById('flagErr');
+    err.textContent = '';
+    flagBtn.disabled = true;
+    try {
+      const r = await getJSON('/scan/flag', {method: 'POST', body: JSON.stringify({code: d.code, note: document.getElementById('flagNote').value})});
+      if (!r.ok) { err.textContent = r.error || 'Could not flag it.'; flagBtn.disabled = false; return; }
+      out.innerHTML = '<div class="card"><div class="banner ok"><b>Flagged for the admin</b>Barcode ' + esc(d.code) + ' will show in Notifications.</div></div>';
+      buzz(40); focusScan();
+    } catch (e) { flagBtn.disabled = false; if (e.message !== 'signed out') err.textContent = 'No connection to the ERP. Try again.'; }
+  });
+}
+
+// ---- Count mode -------------------------------------------------------------
+// Works the open Stock Count session (the same one as the Stock Count page).
+// What you enter replaces that item's earlier figure — it's a recount, not
+// an addition. Finishing the count stays on the computer.
+let cnt = {count: null, lines: [], shelfId: sessionStorage.getItem('countShelf') || '', shelves: null, form: null};
+
+function fmt(n) { return (Math.round(n * 10000) / 10000).toLocaleString('en-US', {maximumFractionDigits: 4}); }
+
+async function countHome(notice) {
+  cnt.form = null;
+  const d = await getJSON('/scan/count' + (cnt.shelfId ? '?shelf_id=' + cnt.shelfId : ''));
+  if (mode !== 'count') return;
+  if (!d.ok) { out.innerHTML = '<div class="card"><div class="err">' + esc(d.error || 'Something went wrong.') + '</div></div>'; return; }
+  cnt.count = d.count; cnt.lines = d.lines;
+  if (!d.count) {
+    out.innerHTML = '<div class="card"><p class="name">No count is open</p>' +
+      '<p style="color:var(--muted);margin:4px 0 0">Start one here or on the Stock Count page. It is dated today; finish it on the computer.</p>' +
+      '<div class="btns"><button class="btn primary full" id="startCnt">Start a count</button></div></div>';
+    document.getElementById('startCnt').addEventListener('click', async () => {
+      const r = await getJSON('/scan/count/start', {method: 'POST'});
+      if (r.ok) countHome();
+    });
+    return;
+  }
+  if (!cnt.shelves) { const s = await getJSON('/scan/shelves'); cnt.shelves = s.ok ? s.shelves : []; }
+  let h = notice || '';
+  h += countHeader();
+  h += '<div class="card"><div class="sec" style="margin-top:0">Shelf you are counting (optional)</div><select class="sel" id="cntShelf"><option value="">Any shelf</option>' +
+    cnt.shelves.map(s => '<option value="' + s.id + '"' + (String(s.id) === String(cnt.shelfId) ? ' selected' : '') + '>' + esc(s.name) + ' (' + s.items + ')</option>').join('') + '</select>';
+  if (cnt.shelfId && d.shelf_left) {
+    h += '<div class="sec">Not counted yet on this shelf (' + d.shelf_left.length + ')</div>';
+    h += d.shelf_left.length ? '<div class="list" id="leftList">' + d.shelf_left.slice(0, 60).map(p => '<button class="item" data-id="' + p.id + '">' + esc(p.name) + '<small>System: ' + esc(p.stock) + '</small></button>').join('') + '</div>'
+      : '<p style="color:var(--ok);margin:4px 0">Everything on this shelf is counted.</p>';
+  }
+  h += '</div>';
+  h += linesList();
+  out.innerHTML = h;
+  document.getElementById('cntShelf').addEventListener('change', e => {
+    cnt.shelfId = e.target.value;
+    try { sessionStorage.setItem('countShelf', cnt.shelfId); } catch (x) {}
+    countHome();
+  });
+  out.querySelectorAll('[data-id]').forEach(b => b.addEventListener('click', () => countOpen({id: b.dataset.id})));
+  focusScan();
+}
+
+function countHeader() {
+  const c = cnt.count;
+  let h = '<div class="card" style="padding:10px 14px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline">' +
+    '<b>' + esc(c.ref) + '</b><span style="color:var(--muted);font-size:14px">' + esc(c.date_label) + ' · ' + c.lines + ' item' + (c.lines === 1 ? '' : 's') + '</span></div>';
+  if (!c.is_today) h += '<div class="banner warn" style="margin:8px 0 0;font-size:14px">This count is dated ' + esc(c.date_label) + '. When it is finished, what you count is compared with the stock on that date.</div>';
+  return h + '</div>';
+}
+
+function linesList() {
+  if (!cnt.lines.length) return '';
+  let h = '<div class="sec">Counted so far (latest first)</div><div class="list">';
+  cnt.lines.forEach(l => {
+    const cls = l.variance_kind === 'short' ? 'var-short' : l.variance_kind === 'over' ? 'var-over' : 'var-ok';
+    h += '<button class="item" data-id="' + l.product_id + '">' + esc(l.name) + '<small>Counted ' + esc(l.counted_text) + ' · <span class="' + cls + '">' + esc(l.variance_text) + '</span></small></button>';
+  });
+  return h + '</div>';
+}
+
+async function countScan(code) {
+  if (!cnt.count) { await countHome(); if (!cnt.count) return; }
+  const f = cnt.form;
+  if (f && f.p.barcode && code === f.p.barcode) {
+    // Same item scanned again: one more of its base unit. On an empty box
+    // the scan that opened the item counts too, so 3 scans = 3.
+    const inp = out.querySelector('input[data-unit="' + CSS.escape(f.p.unit) + '"]');
+    if (inp) { inp.value = inp.value.trim() === '' ? '2' : fmt((parseFloat(inp.value) || 0) + 1); countTotal(); buzz(30); }
+    return;
+  }
+  // Typed a quantity and went straight on to the next item: save it first.
+  if (f && countChanged()) { const ok = await countSave(true); if (!ok) return; }
+  countOpen({code});
+}
+
+function countValues() { return Array.from(out.querySelectorAll('input[data-unit]')).map(i => i.value.trim()).join('|'); }
+function countChanged() { return !!cnt.form && countValues() !== cnt.form.initial; }
+
+async function countOpen(q) {
+  const params = q.id ? 'id=' + q.id : 'code=' + encodeURIComponent(q.code);
+  const d = await getJSON('/scan/count/item?' + params);
+  if (mode !== 'count') return;
+  if (!d.ok) { out.innerHTML = '<div class="card"><div class="err">' + esc(d.error) + '</div></div>' + linesList(); buzz([80, 60, 80]); bindLines(); return; }
+  if (!d.found) {
+    buzz([80, 60, 80]);
+    let h = '';
+    if (d.choices && d.choices.length) {
+      h += '<div class="card"><div class="sec" style="margin-top:0">Which item?</div><div class="list">' +
+        d.choices.map(m => '<button class="item" data-id="' + m.id + '">' + esc(m.name) + '<small>' + esc(m.stock) + '</small></button>').join('') + '</div></div>';
+    } else {
+      h += '<div class="card"><div class="banner warn"><b>Not on file</b>No item has the barcode <span class="code">' + esc(d.code) + '</span>.</div>' +
+        '<p style="margin:0;color:var(--muted)">Count it by searching its name (tap the keyboard button), or use the Check tab to set its barcode.</p></div>';
+    }
+    out.innerHTML = h + linesList(); bindLines(); focusScan(); return;
+  }
+  buzz(40);
+  const p = d.product, line = d.line;
+  const units = p.units.length ? p.units : [{name: p.unit, factor: 1}];
+  let pre = {};
+  if (line) {
+    const had = {}; (line.units || []).forEach(u => { if (u.qty !== '') had[u.name] = u.qty; });
+    if (Object.keys(had).length) pre = had; else pre[p.unit] = fmt(line.counted_qty);
+  }
+  cnt.form = {p, line, units, initial: ""};
+  let h = countHeader();
+  h += '<div class="card"><p class="name">' + esc(p.name) + '</p>';
+  h += '<div class="code">' + (p.barcode ? esc(p.barcode) : 'No barcode') + (p.shelf ? ' · ' + esc(p.shelf) : '') + '</div>';
+  h += '<div class="rows"><div class="row"><span class="k">System ' + (line ? 'when first counted' : 'now') + '</span><span class="r">' + esc(line ? line.system_text : p.system_text) + '</span></div>';
+  if (line) h += '<div class="row"><span class="k">Counted before</span><span class="r">' + esc(line.counted_text) + '</span></div>';
+  h += '</div><div class="sec">How many did you count?</div>';
+  units.forEach(u => {
+    h += '<div class="qrow"><span class="u">' + esc(u.name) + (u.factor !== 1 ? ' <small style="color:var(--muted)">(' + fmt(u.factor) + ' ' + esc(p.unit) + ')</small>' : '') + '</span>' +
+      '<button class="step" data-step="-1" data-for="' + esc(u.name) + '" aria-label="One less">−</button>' +
+      '<input inputmode="decimal" data-unit="' + esc(u.name) + '" data-factor="' + u.factor + '" value="' + esc(pre[u.name] || '') + '" placeholder="0">' +
+      '<button class="step" data-step="1" data-for="' + esc(u.name) + '" aria-label="One more">+</button></div>';
+  });
+  h += '<div class="tot"><span>Total <b id="cTot"></b></span><span id="cVar"></span></div>';
+  h += '<div class="err" id="cErr"></div>';
+  h += '<div class="btns"><button class="btn" id="cCancel">Back</button><button class="btn primary" id="cSave">' + (line ? 'Save recount' : 'Save count') + '</button>';
+  if (line) h += '<button class="btn full" id="cRemove" style="color:var(--bad)">Remove from count</button>';
+  h += '</div></div>';
+  out.innerHTML = h;
+  out.querySelectorAll('input[data-unit]').forEach(i => i.addEventListener('input', countTotal));
+  out.querySelectorAll('input[data-unit]').forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); countSave(); } }));
+  out.querySelectorAll('.step').forEach(b => b.addEventListener('click', () => {
+    const i = out.querySelector('input[data-unit="' + CSS.escape(b.dataset.for) + '"]');
+    i.value = fmt(Math.max(0, (parseFloat(i.value) || 0) + Number(b.dataset.step)));
+    countTotal();
+  }));
+  document.getElementById('cSave').addEventListener('click', () => countSave());
+  document.getElementById('cCancel').addEventListener('click', () => countHome());
+  const rm = document.getElementById('cRemove');
+  if (rm) rm.addEventListener('click', async () => {
+    if (!confirm('Take “' + p.name + '” off this count?')) return;
+    const r = await getJSON('/scan/count/remove', {method: 'POST', body: JSON.stringify({line_id: line.id})});
+    if (!r.ok) { document.getElementById('cErr').textContent = r.error; return; }
+    countHome('<div class="banner ok"><b>Removed from the count</b>' + esc(p.name) + '</div>');
+  });
+  cnt.form.initial = countValues();
+  countTotal();
+  focusScan();
+}
+
+function bindLines() { out.querySelectorAll('.list [data-id]').forEach(b => b.addEventListener('click', () => countOpen({id: b.dataset.id}))); }
+
+function countTotal() {
+  const f = cnt.form; if (!f) return;
+  let tot = 0, any = false;
+  out.querySelectorAll('input[data-unit]').forEach(i => { if (i.value.trim() !== '') { any = true; tot += (parseFloat(i.value) || 0) * Number(i.dataset.factor); } });
+  const sys = f.line ? f.line.system_qty : f.p.system_qty;
+  document.getElementById('cTot').textContent = any ? fmt(tot) + ' ' + f.p.unit : '—';
+  const v = Math.round((tot - sys) * 10000) / 10000, el = document.getElementById('cVar');
+  if (!any) { el.textContent = ''; return; }
+  el.className = v === 0 ? 'var-ok' : v < 0 ? 'var-short' : 'var-over';
+  el.textContent = v === 0 ? 'matches system' : fmt(Math.abs(v)) + ' ' + f.p.unit + (v < 0 ? ' short' : ' over');
+}
+
+async function countSave(quiet) {
+  const f = cnt.form; if (!f) return false;
+  const err = document.getElementById('cErr'); err.textContent = '';
+  const units = {}; let any = false, bad = false;
+  out.querySelectorAll('input[data-unit]').forEach(i => {
+    const v = i.value.trim();
+    if (v !== '') { any = true; if (isNaN(Number(v)) || Number(v) < 0) bad = true; }
+    units[i.dataset.unit] = v;
+  });
+  if (!any) { err.textContent = 'Enter the quantity you counted (0 if there are none).'; return false; }
+  if (bad) { err.textContent = 'Use numbers only, 0 or more.'; return false; }
+  const body = f.units.length > 1 ? {product_id: f.p.id, units} : {product_id: f.p.id, counted_qty: units[f.p.unit]};
+  try {
+    const r = await getJSON('/scan/count/save', {method: 'POST', body: JSON.stringify(body)});
+    if (!r.ok) { err.textContent = r.error || 'Could not save.'; buzz([80, 60, 80]); return false; }
+    buzz(40);
+    cnt.form = null;
+    const l = r.line, cls = l.variance_kind === 'short' ? 'var-short' : l.variance_kind === 'over' ? 'var-over' : 'var-ok';
+    const msg = '<div class="banner ok"><b>Saved: ' + esc(l.name) + '</b>Counted ' + esc(l.counted_text) + ' · <span class="' + cls + '">' + esc(l.variance_text) + '</span></div>';
+    if (!quiet) countHome(msg);
+    return true;
+  } catch (e) { if (e.message !== 'signed out') err.textContent = 'No connection to the ERP. Try again.'; return false; }
+}
+
+// ---- Shelf mode -------------------------------------------------------------
+// Stand at a shelf and scan what's on it. Items with no shelf are put on
+// this one; an item listed on another shelf is only moved by a manager or
+// admin, after they confirm. "Not scanned yet" shows what the system says
+// should be here but you haven't scanned this visit.
+let shf = {shelf: null, items: [], seen: []};
+try { shf.shelf = JSON.parse(sessionStorage.getItem('shelfNow') || 'null'); shf.seen = JSON.parse(sessionStorage.getItem('shelfSeen') || '[]'); } catch (e) {}
+function shelfKeep() { try { sessionStorage.setItem('shelfNow', JSON.stringify(shf.shelf)); sessionStorage.setItem('shelfSeen', JSON.stringify(shf.seen)); } catch (e) {} }
+
+async function shelfHome(notice) {
+  if (!shf.shelf) {
+    const d = await getJSON('/scan/shelves');
+    if (mode !== 'shelf') return;
+    let h = '<div class="card"><p class="name">Which shelf are you at?</p>';
+    h += d.shelves.length ? '<div class="list" id="shelfPick">' + d.shelves.map(s => '<button class="item" data-sid="' + s.id + '" data-sname="' + esc(s.name) + '">' + esc(s.name) + '<small>' + s.items + ' item' + (s.items === 1 ? '' : 's') + '</small></button>').join('') + '</div>'
+      : '<p style="color:var(--muted)">No shelves yet. Add them on the Shelves page on the computer.</p>';
+    out.innerHTML = h + '</div>';
+    out.querySelectorAll('[data-sid]').forEach(b => b.addEventListener('click', () => {
+      shf.shelf = {id: Number(b.dataset.sid), name: b.dataset.sname}; shf.seen = []; shelfKeep(); shelfHome();
+    }));
+    return;
+  }
+  const d = await getJSON('/scan/shelf/' + shf.shelf.id);
+  if (mode !== 'shelf') return;
+  if (!d.ok) { shf.shelf = null; shelfKeep(); return shelfHome(); }
+  shf.items = d.items;
+  const seenIds = new Set(shf.seen.map(s => s.id));
+  const left = d.items.filter(p => !seenIds.has(p.id));
+  let h = notice || '';
+  h += '<div class="card" style="padding:10px 14px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px">' +
+    '<div><b>' + esc(d.shelf.name) + '</b><div style="color:var(--muted);font-size:13px">' + d.items.length + ' items listed here · ' + shf.seen.length + ' scanned</div></div>' +
+    '<button class="btn" id="shChange" style="height:38px">Change</button></div></div>';
+  if (shf.seen.length) {
+    h += '<div class="sec">Scanned here</div><div class="list">' + shf.seen.map(s => '<div class="item">' + esc(s.name) + '<span class="tick">' + esc(s.note) + '</span></div>').join('') + '</div>';
+  }
+  h += '<div class="sec">Not scanned yet (' + left.length + ')</div>';
+  h += left.length ? '<div class="list">' + left.slice(0, 80).map(p => '<div class="item">' + esc(p.name) + '<small>' + esc(p.stock) + (p.barcode ? '' : ' · no barcode') + '</small></div>').join('') + '</div>'
+    : '<p style="color:var(--ok);margin:4px 0">Everything listed on this shelf has been scanned.</p>';
+  if (shf.seen.length) h += '<div class="btns"><button class="btn full" id="shReset">Start this shelf over</button></div>';
+  out.innerHTML = h;
+  document.getElementById('shChange').addEventListener('click', () => { shf.shelf = null; shf.seen = []; shelfKeep(); shelfHome(); });
+  const rs = document.getElementById('shReset');
+  if (rs) rs.addEventListener('click', () => { shf.seen = []; shelfKeep(); shelfHome(); });
+  focusScan();
+}
+
+async function shelfScan(code, productId, move) {
+  if (!shf.shelf) { buzz([80, 60, 80]); return shelfHome('<div class="banner warn"><b>Pick a shelf first</b></div>'); }
+  const body = productId ? {product_id: productId, move: !!move} : {code, move: !!move};
+  const r = await getJSON('/scan/shelf/' + shf.shelf.id + '/place', {method: 'POST', body: JSON.stringify(body)});
+  if (mode !== 'shelf') return;
+  if (!r.ok) { buzz([80, 60, 80]); return shelfHome('<div class="banner bad"><b>' + esc(r.error || 'Could not do that.') + '</b></div>'); }
+  const mark = (note) => { shf.seen = [{id: r.item.id, name: r.item.name, note}].concat(shf.seen.filter(s => s.id !== r.item.id)); shelfKeep(); };
+  if (r.status === 'already') { buzz(40); mark('✓ here'); return shelfHome(); }
+  if (r.status === 'placed') { buzz(40); mark('added'); return shelfHome('<div class="banner ok"><b>Put on ' + esc(shf.shelf.name) + '</b>' + esc(r.item.name) + ' had no shelf.</div>'); }
+  if (r.status === 'moved') { buzz(40); mark('moved here'); return shelfHome('<div class="banner ok"><b>Moved to ' + esc(shf.shelf.name) + '</b>' + esc(r.item.name) + ' was on ' + esc(r.from) + '.</div>'); }
+  buzz([80, 60, 80]);
+  if (r.status === 'elsewhere') {
+    let h = '<div class="card"><div class="banner warn"><b>Listed on another shelf</b>' + esc(r.item.name) + ' is on <b style="display:inline">' + esc(r.from) + '</b>.</div>';
+    h += r.can_move ? '<div class="btns"><button class="btn" id="shKeep">Leave it there</button><button class="btn primary" id="shMove">Move it here</button></div>'
+      : '<p style="margin:0;color:var(--muted)">Ask a manager or admin to move it, or put it back on ' + esc(r.from) + '.</p><div class="btns"><button class="btn full" id="shKeep">OK</button></div>';
+    out.innerHTML = h + '</div>';
+    document.getElementById('shKeep').addEventListener('click', () => shelfHome());
+    const mv = document.getElementById('shMove');
+    if (mv) mv.addEventListener('click', () => shelfScan(null, r.item.id, true));
+    focusScan(); return;
+  }
+  if (r.status === 'choose') {
+    out.innerHTML = '<div class="card"><div class="sec" style="margin-top:0">Which item?</div><div class="list">' +
+      r.choices.map(m => '<button class="item" data-id="' + m.id + '">' + esc(m.name) + '<small>' + esc(m.stock) + '</small></button>').join('') + '</div>' +
+      '<div class="btns"><button class="btn full" id="shKeep">Cancel</button></div></div>';
+    out.querySelectorAll('[data-id]').forEach(b => b.addEventListener('click', () => shelfScan(null, Number(b.dataset.id))));
+    document.getElementById('shKeep').addEventListener('click', () => shelfHome());
+    focusScan(); return;
+  }
+  shelfHome('<div class="banner warn"><b>Not on file</b>No item has the barcode <span class="code">' + esc(r.code) + '</span>. Use the Check tab to set it.</div>');
+}
+
+drawRecent();
+if (START_CODE) { setMode('check'); lookup({code: START_CODE}); }
+else if (START_ID) { setMode('check'); lookup({id: START_ID}); history.replaceState(null, '', '/scan'); }
+else setMode(mode);
+</script>
+</body>
+</html>

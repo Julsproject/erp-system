@@ -72,6 +72,7 @@
         {% if is_admin %}{"label": "Add Product", "href": "/products/new"},{% endif %}
         {% if is_staff %}{"label": "Import Excel", "href": "/products/import"},{% endif %}
         {"label": "POS", "href": "/pos"},
+        {"label": "Scanner (phone)", "href": "/scan"},
         {"label": "Credits", "href": "/credits"},
         {"label": "{{ 'Cashier Activity' if is_staff else 'My Activity' }}", "href": "{{ '/activity/all' if is_staff else '/activity' }}"}
         {% if is_staff %}
@@ -235,6 +236,11 @@
       <a class="nav-item {{ 'active' if path.startswith('/pos') and not admin_active }}" href="/pos">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M2 3h3l2.4 12.3a1.5 1.5 0 0 0 1.5 1.2h8.2a1.5 1.5 0 0 0 1.5-1.2L22 7H6"/></svg>
         <span>POS</span>
+      </a>
+      {# Phone page for the Bluetooth barcode scanner — opens on its own, without this sidebar. #}
+      <a class="nav-item {{ 'active' if path.startswith('/scan') }}" href="/scan">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 8v8M10 8v8M13 8v8M17 8v8"/></svg>
+        <span>Scanner</span>
       </a>
       {% if is_staff %}
       <a class="nav-item {{ 'active' if path.startswith('/sales') or path.startswith('/quotations') }}" href="/sales">

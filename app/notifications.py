@@ -47,6 +47,7 @@ NO_INVOICE_WINDOW_DAYS = 30   # how long a no-invoice return stays in the Active
 CATEGORY_LABELS = {
     "stock": "Inventory", "pricing": "Pricing", "credit": "Credits", "payable": "Payables",
     "cheque": "Cheques", "delivery": "Deliveries", "backup": "Backup", "pos": "Point of Sale",
+    "barcode": "Barcodes",
 }
 
 
@@ -332,6 +333,12 @@ def _current_alerts(db: Session) -> dict:
                     "to your external hard drive before older ones age out.",
             "link": "/backup",
         }
+
+    # ---- barcodes flagged from the phone scanner --------------------------
+    # Imported here: scanner imports from products, which is heavier than
+    # this module should pull in at load time.
+    from .scanner import flagged_barcode_alerts
+    alerts.update(flagged_barcode_alerts(db))
 
     return alerts
 
