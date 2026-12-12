@@ -2360,6 +2360,9 @@ def merge_products(
             for model in _MERGE_HISTORY_TABLES
         },
         "units": [{c.name: audit._plain(getattr(u, c.name)) for c in u.__table__.columns} for u in units],
+        "open_items": [
+            r[0] for r in db.query(models.Product.id).filter(models.Product.replenish_from_id == merge_id)
+        ],
     }
 
     value_before = _shelf_value(keep) + _shelf_value(dup)
@@ -2382,6 +2385,13 @@ def merge_products(
             {model.product_id: keep_id}, synchronize_session=False
         )
     db.query(models.ProductUnit).filter(models.ProductUnit.product_id == merge_id).delete(synchronize_session=False)
+    # An Open/Retail item that opened packs of the duplicate now opens packs
+    # of the item kept — left on the archived duplicate, it can't auto-open
+    # anything and goes negative while the kept item still has boxes.
+    if undo["open_items"]:
+        db.query(models.Product).filter(models.Product.id.in_(undo["open_items"])).update(
+            {models.Product.replenish_from_id: keep_id}, synchronize_session=False
+        )
 
     dup.is_active = False
     _book_merge_value_shift(db, keep, dup, value_before, ref=f"MERGE #{dup.id}",
@@ -2471,6 +2481,10 @@ def unmerge_product(db: Session, log: models.AuditLog, undo: dict, *, user, requ
             pending_links.append((row, u["relative_to_unit_id"]))
     for row, old in pending_links:
         row.relative_to_unit_id = new_ids.get(old)
+    for pid in undo.get("open_items") or []:
+        item = db.get(models.Product, pid)
+        if item and item.replenish_from_id == keep.id:
+            item.replenish_from_id = dup.id
 
     dup.is_active = True
     _book_merge_value_shift(db, keep, dup, value_before, ref=f"UNMERGE #{dup.id}",
