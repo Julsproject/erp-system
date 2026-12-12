@@ -472,7 +472,10 @@ def _si_open_amounts(db: Session, sales) -> dict:
     (its total less what's still owed) minus what earlier SIs already
     covered — an SI is written for the payment collected, so a part-paid DR
     goes on an SI for the paid part now and the rest on a later SI when it's
-    paid. Voided SIs don't count. Returns {sale_id: amount}, amount > 0 only."""
+    paid. A DR with nothing paid on it yet can go on an SI whole — the
+    customer asked for the SI first and pays later (the SI is paperwork and
+    VAT only; what's owed doesn't change). Voided SIs don't count.
+    Returns {sale_id: amount}, amount > 0 only."""
     sales = list(sales)
     if not sales:
         return {}
@@ -488,7 +491,8 @@ def _si_open_amounts(db: Session, sales) -> dict:
     for s in sales:
         owed = max((s.receivable_amount or Decimal("0")) - settled.get(s.id, Decimal("0")), Decimal("0"))
         paid = (s.total or Decimal("0")) - owed
-        open_amount = paid - Decimal(str(covered.get(s.id) or 0))
+        basis = (s.total or Decimal("0")) if paid <= 0 else paid   # unpaid: SI before payment
+        open_amount = basis - Decimal(str(covered.get(s.id) or 0))
         if open_amount > 0:
             out[s.id] = open_amount
     return out
