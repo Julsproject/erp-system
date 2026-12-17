@@ -334,11 +334,29 @@
 {% if purchase.status != 'cancelled' %}
 {% set noun = 'return' if purchase.txn_type == 'return' else 'purchase' %}
 <div class="pos-actions" style="justify-content:flex-start;margin-top:16px;">
-  <form method="post" action="/purchases/{{ purchase.id }}/cancel" onsubmit="return confirm('Cancel this {{ noun }}? Its stock effect will be reversed.');">
+  {# Typed confirmation, not a plain OK box — an accidental click/Enter on
+     OK once cancelled a whole 30-line delivery (PO-34096). #}
+  <form method="post" action="/purchases/{{ purchase.id }}/cancel" onsubmit="return confirmCancelPurchase();">
     <input type="hidden" name="back" value="{{ back }}">
     <button class="btn-secondary" type="submit">Cancel {{ noun }}</button>
   </form>
 </div>
+<script>
+  function confirmCancelPurchase() {
+    var msg = {{ ('Do you really want to cancel ' ~ noun ~ ' ' ~ purchase.ref_no
+                  ~ ((' (supplier invoice ' ~ purchase.invoice_no ~ ')') if purchase.invoice_no else '')
+                  ~ ' — ' ~ (purchase.lines|length) ~ ' item(s), ₱' ~ '{:,.2f}'.format(purchase.total or 0) ~ '?\n\n'
+                  ~ 'Its stock will be taken back out and its entry reversed.\n\n'
+                  ~ 'Type CANCEL to confirm:')|tojson }};
+    var typed = prompt(msg, '');
+    if (typed === null) return false;
+    if (typed.trim().toUpperCase() !== 'CANCEL') {
+      alert('Not cancelled — you need to type CANCEL to cancel it.');
+      return false;
+    }
+    return true;
+  }
+</script>
 {% endif %}
 
 {% if can_edit_details %}
