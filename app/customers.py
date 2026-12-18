@@ -229,6 +229,87 @@ def unmerge_customer(db: Session, log: models.AuditLog, undo: dict, *, user, req
     return f"Unmerged “{dup.name}” from “{keep.name}”. Both are separate customers again."
 
 
+CUSTOMER_SORTS = ("name", "bought", "orders", "last")
+
+
+def _customer_ranking(db: Session, q: str, sort: str):
+    """Active customers (name search `q`) with total bought, number of sales
+    and last sale, ordered by `sort` — rows of (Customer, bought, orders,
+    last). Same basis as "Total Purchases" on their History page: non-voided
+    sales only (an SI issued on DRs is txn_type "si", so it isn't counted on
+    top of its DRs). Shared by the Customers list and its Excel export."""
+    agg = (
+        db.query(
+            models.Sale.customer_id.label("cid"),
+            func.sum(models.Sale.total).label("bought"),
+            func.count(models.Sale.id).label("orders"),
+            func.max(models.Sale.created_at).label("last"),
+        )
+        .filter(models.Sale.customer_id.isnot(None), models.Sale.is_voided.is_(False), models.Sale.txn_type == "sale")
+        .group_by(models.Sale.customer_id)
+        .subquery()
+    )
+    query = db.query(models.Customer).filter(models.Customer.is_active.is_(True))
+    if q:
+        query = query.filter(models.Customer.name.ilike(f"%{q}%"))
+    order = {
+        "name": [models.Customer.name],
+        "bought": [func.coalesce(agg.c.bought, 0).desc(), models.Customer.name],
+        "orders": [func.coalesce(agg.c.orders, 0).desc(), func.coalesce(agg.c.bought, 0).desc(), models.Customer.name],
+        "last": [agg.c.last.desc().nullslast(), models.Customer.name],
+    }[sort if sort in CUSTOMER_SORTS else "name"]
+    return (query.outerjoin(agg, agg.c.cid == models.Customer.id)
+            .add_columns(agg.c.bought, agg.c.orders, agg.c.last)
+            .order_by(*order))
+
+
+@router.get("/customers/export.xlsx")
+def export_customers_excel(q: str = "", sort: str = "name", db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """The Customers list as shown — same search and sort — with total
+    bought, orders and last bought. Admin-only (it carries sales figures)."""
+    if not user:
+        return RedirectResponse("/login", status_code=302)
+    if not is_staff(user):
+        return RedirectResponse("/customers", status_code=302)
+    q = (q or "").strip()
+    sort = sort if sort in CUSTOMER_SORTS else "name"
+    rows = _customer_ranking(db, q, sort).all()
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Customers"
+    ws.append(["#", "Customer", "TIN", "Address", "Total bought", "Orders", "Last bought"])
+    fill = PatternFill("solid", fgColor="1F6FEB")
+    for cell in ws[1]:
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = fill
+    grand = Decimal("0")
+    for i, (c, bought, orders, last) in enumerate(rows, start=1):
+        bought = Decimal(str(bought or 0))
+        grand += bought
+        ws.append([i, c.name, c.tin or "", c.address or "", float(bought), orders or 0,
+                   last.date() if last else None])
+        ws.cell(row=ws.max_row, column=5).number_format = "#,##0.00"
+        ws.cell(row=ws.max_row, column=7).number_format = "mmm d, yyyy"
+    ws.append([])
+    ws.append(["", "TOTAL", "", "", float(grand), sum((r[2] or 0) for r in rows), None])
+    ws.cell(row=ws.max_row, column=5).number_format = "#,##0.00"
+    for cell in ws[ws.max_row]:
+        cell.font = Font(bold=True)
+    for i, w in enumerate([6, 42, 18, 32, 16, 10, 14], start=1):
+        ws.column_dimensions[get_column_letter(i)].width = w
+    ws.freeze_panes = "A2"
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    label = {"name": "by_name", "bought": "top_by_amount", "orders": "most_orders", "last": "recent_buyers"}[sort]
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="customers_{label}.xlsx"'},
+    )
+
+
 @router.get("/customers", response_class=HTMLResponse)
 def list_customers(
     request: Request,
@@ -238,6 +319,7 @@ def list_customers(
     cust_error: str = "",
     merged: str = "",
     merge_error: str = "",
+    sort: str = "name",
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
@@ -245,18 +327,20 @@ def list_customers(
         return RedirectResponse("/login", status_code=302)
     q = (q or "").strip()
     page = max(page, 1)
+    # Sales figures (and sorting by them) are admin-only, like the money
+    # stats above the list.
+    if sort not in CUSTOMER_SORTS or not is_staff(user):
+        sort = "name"
     query = db.query(models.Customer).filter(models.Customer.is_active.is_(True))
     if q:
         query = query.filter(models.Customer.name.ilike(f"%{q}%"))
     total = query.count()
     pages = max((total + PAGE_SIZE - 1) // PAGE_SIZE, 1)
     page = min(page, pages)
-    customers = (
-        query.order_by(models.Customer.name)
-        .offset((page - 1) * PAGE_SIZE)
-        .limit(PAGE_SIZE)
-        .all()
-    )
+    rows_ = _customer_ranking(db, q, sort).offset((page - 1) * PAGE_SIZE).limit(PAGE_SIZE).all()
+    customers = [r[0] for r in rows_]
+    stats = {r[0].id: {"bought": Decimal(str(r[1] or 0)), "orders": r[2] or 0, "last": r[3]} for r in rows_}
+    rank_start = (page - 1) * PAGE_SIZE
 
     # Site-wide receivables snapshot — same basis as the Credits page. Money
     # figures stay admin-only, same as Credits itself.
@@ -292,6 +376,9 @@ def list_customers(
             "total": total,
             "total_receivable": total_receivable,
             "customers_owing": customers_owing or 0,
+            "stats": stats,
+            "sort": sort,
+            "rank_start": rank_start,
             "cust_msg": cust_msg,
             "cust_error": cust_error,
             "merged": merged,
