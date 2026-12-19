@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+{% block title %}Items Sold · {{ app_name }}{% endblock %}
+{% block content %}
+{% set filt = (('&shelf=' ~ shelf) if shelf else '') ~ (('&category=' ~ category) if category else '') ~ (('&q=' ~ q|urlencode) if q else '') ~ (('&sort=' ~ sort) if sort != 'item' else '') %}
+{% macro range_url(a, b) -%}
+/reports/items-sold?day={{ a.isoformat() }}{{ ('&to=' ~ b.isoformat()) if b != a }}{{ filt }}
+{%- endmacro %}
+{% set multi = to != day %}
+{% set qs = 'day=' ~ day.isoformat() ~ (('&to=' ~ to.isoformat()) if multi else '') ~ filt %}
+<style>
+  .is-item { cursor: pointer; }
+  .is-item:hover td { background: rgba(129,140,248,.06); }
+  .is-item .caret { display:inline-block; width:14px; color:var(--muted,#8b93a7); transition:transform .12s; }
+  .is-item.open .caret { transform: rotate(90deg); }
+  .is-inv td { background: rgba(255,255,255,.02); font-size: 13px; padding-top: 6px; padding-bottom: 6px; }
+</style>
+<div class="page-head">
+  <div>
+    <h1 class="page-title">Items Sold</h1>
+    <p class="muted">
+      {% if multi %}{{ day.strftime('%a, %b %d') }} to {{ to.strftime('%a, %b %d, %Y') }} ({{ days }} days)
+      {% else %}{{ day.strftime('%A, %b %d, %Y') }}{% endif %}
+      · total quantity of each item sold — click an item to see its invoices
+    </p>
+  </div>
+  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+    <a class="btn-secondary" href="{{ range_url(prev_range[0], prev_range[1]) }}" title="Previous {{ days ~ ' days' if multi else 'day' }}">◀</a>
+    <form method="get" action="/reports/items-sold" style="display:flex;gap:6px;align-items:center;margin:0;">
+      {% if shelf %}<input type="hidden" name="shelf" value="{{ shelf }}">{% endif %}
+      {% if category %}<input type="hidden" name="category" value="{{ category }}">{% endif %}
+      {% if q %}<input type="hidden" name="q" value="{{ q }}">{% endif %}
+      {% if sort != 'item' %}<input type="hidden" name="sort" value="{{ sort }}">{% endif %}
+      <input type="date" name="day" value="{{ day.isoformat() }}" title="From" style="width:auto;">
+      <span class="muted">to</span>
+      <input type="date" name="to" value="{{ to.isoformat() }}" title="To" style="width:auto;">
+      <button class="btn-secondary" type="submit">Go</button>
+    </form>
+    <a class="btn-secondary" href="{{ range_url(next_range[0], next_range[1]) }}" title="Next {{ days ~ ' days' if multi else 'day' }}">▶</a>
+    <a class="btn-secondary" href="/reports/items-sold/export?{{ qs }}">⬇ Download Excel</a>
+  </div>
+</div>
+<div style="display:flex;gap:14px;flex-wrap:wrap;margin:-4px 0 12px;font-size:13.5px;">
+  {% for name, a, b in quick %}
+    {% if a == day and b == to %}<span class="strong">{{ name }}</span>
+    {% else %}<a class="btn-link" href="{{ range_url(a, b) }}">{{ name }}</a>{% endif %}
+  {% endfor %}
+</div>
+
+<div class="stat-row">
+  <div class="mini-stat"><span class="mini-num">{{ rows|length }}</span><span>Item{{ 's' if rows|length != 1 }} sold</span></div>
+  <div class="mini-stat"><span class="mini-num">{{ receipts }}</span><span>Receipt{{ 's' if receipts != 1 }}</span></div>
+  <div class="mini-stat"><span class="mini-num">{{ amount_total|peso }}</span><span>Amount</span></div>
+</div>
+
+<form class="toolbar" method="get" action="/reports/items-sold">
+  <input type="hidden" name="day" value="{{ day.isoformat() }}">
+  {% if multi %}<input type="hidden" name="to" value="{{ to.isoformat() }}">{% endif %}
+  <input class="search" type="search" name="q" value="{{ q }}" placeholder="Search item…">
+  <select name="shelf" onchange="this.form.submit()" style="width:auto;">
+    <option value="">All shelves</option>
+    {% for s in shelves %}<option value="{{ s.id }}" {{ 'selected' if shelf == s.id|string }}>{{ s.name }}</option>{% endfor %}
+    <option value="none" {{ 'selected' if shelf == 'none' }}>— No shelf —</option>
+  </select>
+  <select name="category" onchange="this.form.submit()" style="width:auto;">
+    <option value="">All categories</option>
+    {% for c in categories %}<option value="{{ c.id }}" {{ 'selected' if category == c.id|string }}>{{ c.name }}</option>{% endfor %}
+    <option value="none" {{ 'selected' if category == 'none' }}>— No category —</option>
+  </select>
+  <select name="sort" onchange="this.form.submit()" style="width:auto;">
+    <option value="item" {{ 'selected' if sort == 'item' }}>Sort: A to Z</option>
+    <option value="shelf" {{ 'selected' if sort == 'shelf' }}>Sort: by shelf</option>
+    <option value="qty" {{ 'selected' if sort == 'qty' }}>Sort: most qty</option>
+    <option value="amount" {{ 'selected' if sort == 'amount' }}>Sort: highest amount</option>
+  </select>
+  <button class="btn-secondary" type="submit">Search</button>
+  {% if q or shelf or category or sort != 'item' %}<a class="btn-link" href="/reports/items-sold?day={{ day.isoformat() }}{{ ('&to=' ~ to.isoformat()) if multi }}">Clear</a>{% endif %}
+  {% if rows %}<button type="button" class="btn-link" onclick="toggleAllItems(this)" style="margin-left:auto;">Show all invoices</button>{% endif %}
+</form>
+
+<div class="table-wrap">
+  <table class="grid">
+    <thead>
+      <tr>
+        <th>Item description</th><th class="num">Total qty</th><th>Unit</th>
+        <th>Shelf</th><th>Category</th><th class="num">Receipts</th><th class="num">Amount</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for g in rows %}
+      {% set gi = loop.index %}
+      <tr class="is-item" data-i="{{ gi }}" onclick="toggleItem(this)" title="Click to see the invoices">
+        <td class="strong"><span class="caret">▸</span>{{ g.item }}</td>
+        <td class="num strong {{ 'neg' if g.qty < 0 }}">{{ g.qty|qty }}</td>
+        <td>{{ g.unit }}</td>
+        <td>{{ g.shelf or '—' }}</td>
+        <td>{{ g.category or '—' }}</td>
+        <td class="num muted">{{ g.receipts }}</td>
+        <td class="num {{ 'neg' if g.amount < 0 }}">{{ g.amount|peso }}</td>
+      </tr>
+      {% for r in g.lines %}
+      <tr class="is-inv" data-of="{{ gi }}" style="display:none;">
+        <td style="padding-left:34px;">
+          <a class="strong" href="/pos/receipt/{{ r.sale.id }}?back={{ back_here() }}" style="color:inherit;">{{ r.receipt }}</a>
+          {% if r.sale.txn_type == 'exchange' %}<span class="muted" style="font-size:11.5px;">exchange</span>{% endif %}
+          <span class="muted"> · {{ r.time.strftime('%b %d %I:%M %p' if multi else '%I:%M %p') if r.time }} · {{ (r.sale.customer.name if r.sale.customer else None) or r.sale.customer_name or 'Walk-in' }}</span>
+        </td>
+        <td class="num {{ 'neg' if r.qty < 0 }}">{{ r.qty|qty }}</td>
+        <td>{{ r.unit }}</td>
+        <td colspan="3"></td>
+        <td class="num muted {{ 'neg' if r.amount < 0 }}">{{ r.amount|peso }}</td>
+      </tr>
+      {% endfor %}
+      {% else %}
+      <tr><td colspan="7" class="empty">No items sold {{ ('from ' ~ label) if multi else ('on ' ~ label) }}{{ ' matching these filters' if q or shelf or category }}.</td></tr>
+      {% endfor %}
+    </tbody>
+    {% if rows %}
+    <tfoot>
+      <tr>
+        <td colspan="6" class="strong">Total · {{ rows|length }} item{{ 's' if rows|length != 1 }} on {{ receipts }} receipt{{ 's' if receipts != 1 }}</td>
+        <td class="num strong">{{ amount_total|peso }}</td>
+      </tr>
+    </tfoot>
+    {% endif %}
+  </table>
+</div>
+<p class="muted" style="font-size:12.5px;margin-top:10px;">
+  One row per item and unit (an item sold both by the box and by the piece shows twice). Voided sales are left out.
+  An SI issued on DRs isn't counted again — its items show under their DRs. On an exchange, items that came back
+  count as a minus. The Excel file has a second sheet with the invoices for every item.
+</p>
+<script>
+  function toggleItem(tr) {
+    const open = !tr.classList.contains('open');
+    tr.classList.toggle('open', open);
+    document.querySelectorAll('tr.is-inv[data-of="' + tr.dataset.i + '"]').forEach(r => { r.style.display = open ? '' : 'none'; });
+  }
+  function toggleAllItems(btn) {
+    const open = btn.dataset.open !== '1';
+    btn.dataset.open = open ? '1' : '';
+    btn.textContent = open ? 'Hide all invoices' : 'Show all invoices';
+    document.querySelectorAll('tr.is-item').forEach(tr => tr.classList.toggle('open', open));
+    document.querySelectorAll('tr.is-inv').forEach(r => { r.style.display = open ? '' : 'none'; });
+  }
+</script>
+{% endblock %}
