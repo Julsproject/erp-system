@@ -993,7 +993,13 @@ def _price_list_query(db: Session, category_id: int):
         query = query.filter(models.Product.category_id.is_(None))
     elif category_id:
         query = query.filter(models.Product.category_id == category_id)
-    return query.outerjoin(models.Category, models.Product.category_id == models.Category.id)
+    return (query.outerjoin(models.Category, models.Product.category_id == models.Category.id)
+            .outerjoin(models.SubCategory, models.Product.subcategory_id == models.SubCategory.id))
+
+
+# Category, then Sub category (items with none last in their category), then name.
+def _price_list_order():
+    return (models.Category.name, models.SubCategory.name.is_(None), models.SubCategory.name, models.Product.name)
 
 
 @router.get("/products/price-list", response_class=HTMLResponse)
@@ -1009,12 +1015,13 @@ def price_list_preview(request: Request, category_id: int = 0, q: str = "", page
     if q:
         query = query.filter(
             multi_word_ilike(models.Product.name, q) | models.Category.name.ilike(f"%{q}%")
+            | models.SubCategory.name.ilike(f"%{q}%")
         )
     total = query.count()
     pages = max((total + PRICE_LIST_PAGE_SIZE - 1) // PRICE_LIST_PAGE_SIZE, 1)
     page = min(max(page, 1), pages)
     products = (
-        query.order_by(models.Category.name, models.Product.name)
+        query.order_by(*_price_list_order())
         .offset((page - 1) * PRICE_LIST_PAGE_SIZE)
         .limit(PRICE_LIST_PAGE_SIZE)
         .all()
@@ -1047,12 +1054,12 @@ def export_price_list_excel(
     if not user:
         return RedirectResponse("/login", status_code=302)
 
-    products = _price_list_query(db, category_id).order_by(models.Category.name, models.Product.name).all()
+    products = _price_list_query(db, category_id).order_by(*_price_list_order()).all()
 
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "Price List"
-    ws.append(["Category", "Product Name", "Unit", "Selling Price (₱)"])
+    ws.append(["Category", "Sub Category", "Product Name", "Unit", "Selling Price (₱)"])
     fill = PatternFill("solid", fgColor="1F6FEB")
     for cell in ws[1]:
         cell.font = Font(bold=True, color="FFFFFF")
@@ -1061,13 +1068,14 @@ def export_price_list_excel(
     for p in products:
         ws.append([
             p.category.name if p.category else "Uncategorized",
+            p.subcategory.name if p.subcategory else "",
             p.name,
             p.unit_type.name if p.unit_type else "",
             float(p.selling_price or 0),
         ])
-        ws.cell(row=ws.max_row, column=4).number_format = '#,##0.00'
+        ws.cell(row=ws.max_row, column=5).number_format = '#,##0.00'
 
-    widths = [20, 34, 12, 16]
+    widths = [20, 20, 34, 12, 16]
     for i, w in enumerate(widths, start=1):
         ws.column_dimensions[get_column_letter(i)].width = w
     ws.freeze_panes = "A2"

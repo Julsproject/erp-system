@@ -709,11 +709,11 @@ def _discount_by_customer(rows: list) -> list:
 ITEMS_SOLD_MAX_DAYS = 366
 
 
-def _items_sold_filters(day: str, to: str, shelf_id: str, category_id: str, q: str, sort: str):
+def _items_sold_filters(day: str, to: str, shelf_id: str, category_id: str, sub_id: str, q: str, sort: str):
     """Normalise the Items Sold page's query: `day` is the first date (bad/
     blank → today, Manila) and `to` the last (blank → same day, so one day);
-    swapped if backwards, capped at a year. "" / "none" / an id for shelf and
-    category; sort item|shelf|qty|amount."""
+    swapped if backwards, capped at a year. "" / "none" / an id for shelf,
+    category and sub category; sort item|shelf|qty|amount."""
     try:
         d1 = date.fromisoformat((day or "").strip())
     except ValueError:
@@ -729,7 +729,8 @@ def _items_sold_filters(day: str, to: str, shelf_id: str, category_id: str, q: s
     def _pick(v):
         v = (v or "").strip()
         return v if v == "none" or v.isdigit() else ""
-    return d1, d2, _pick(shelf_id), _pick(category_id), (q or "").strip(), sort if sort in ("item", "shelf", "qty", "amount") else "item"
+    return (d1, d2, _pick(shelf_id), _pick(category_id), _pick(sub_id), (q or "").strip(),
+            sort if sort in ("item", "shelf", "qty", "amount") else "item")
 
 
 def _items_sold_label(d1: date, d2: date) -> str:
@@ -740,7 +741,8 @@ def _items_sold_label(d1: date, d2: date) -> str:
     return f"{d1.strftime('%b %d, %Y')} – {d2.strftime('%b %d, %Y')}"
 
 
-def _items_sold_rows(db: Session, d1: date, d2: date, shelf_id: str = "", category_id: str = "", q: str = "", sort: str = "item") -> list:
+def _items_sold_rows(db: Session, d1: date, d2: date, shelf_id: str = "", category_id: str = "", sub_id: str = "",
+                     q: str = "", sort: str = "item") -> list:
     """Items sold from `d1` to `d2` (Manila date of the sale), one row per item and
     unit sold in, with the total qty and the invoices behind it — sales and
     exchanges, not voided. An SI issued on DRs (txn_type "si") is left out:
@@ -748,12 +750,12 @@ def _items_sold_rows(db: Session, d1: date, d2: date, shelf_id: str = "", catego
     have a negative qty and count against the total, so it's what left the
     shelf."""
     groups = {}
-    for r in _items_sold_lines(db, d1, d2, shelf_id, category_id, q):
+    for r in _items_sold_lines(db, d1, d2, shelf_id, category_id, sub_id, q):
         key = (r["line"].product_id or r["item"].lower(), (r["unit"] or "").lower())
         g = groups.get(key)
         if g is None:
             g = groups[key] = {"item": r["item"], "unit": r["unit"], "shelf": r["shelf"], "category": r["category"],
-                               "qty": ZERO, "amount": ZERO, "lines": []}
+                               "subcategory": r["subcategory"], "qty": ZERO, "amount": ZERO, "lines": []}
         g["qty"] += r["qty"]
         g["amount"] += r["amount"]
         g["lines"].append(r)
@@ -770,7 +772,8 @@ def _items_sold_rows(db: Session, d1: date, d2: date, shelf_id: str = "", catego
     return sorted(rows, key=keyfn)
 
 
-def _items_sold_lines(db: Session, d1: date, d2: date, shelf_id: str = "", category_id: str = "", q: str = "") -> list:
+def _items_sold_lines(db: Session, d1: date, d2: date, shelf_id: str = "", category_id: str = "", sub_id: str = "",
+                      q: str = "") -> list:
     """The sale lines behind _items_sold_rows."""
     query = (
         db.query(models.SaleLine, models.Sale, models.Product)
@@ -788,6 +791,10 @@ def _items_sold_lines(db: Session, d1: date, d2: date, shelf_id: str = "", categ
         query = query.filter(models.Product.category_id.is_(None))
     elif category_id:
         query = query.filter(models.Product.category_id == int(category_id))
+    if sub_id == "none":
+        query = query.filter(models.Product.subcategory_id.is_(None))
+    elif sub_id:
+        query = query.filter(models.Product.subcategory_id == int(sub_id))
     if q:
         query = query.filter(multi_word_ilike(models.SaleLine.product_name, q))
     rows = []
@@ -800,6 +807,7 @@ def _items_sold_lines(db: Session, d1: date, d2: date, shelf_id: str = "", categ
             "unit": ln.unit_name or (p.unit_type.name if p and p.unit_type else ""),
             "shelf": p.shelf.name if p and p.shelf else "",
             "category": p.category.name if p and p.category else "",
+            "subcategory": p.subcategory.name if p and p.subcategory else "",
             "amount": Decimal(str(ln.line_total or 0)),
             "time": s.created_at.astimezone(MANILA) if s.created_at else None,
         })
@@ -808,15 +816,18 @@ def _items_sold_lines(db: Session, d1: date, d2: date, shelf_id: str = "", categ
 
 @router.get("/reports/items-sold", response_class=HTMLResponse)
 def items_sold_report(
-    request: Request, day: str = "", to: str = "", shelf: str = "", category: str = "", q: str = "", sort: str = "item",
-    db: Session = Depends(get_db), user=Depends(get_current_user),
+    request: Request, day: str = "", to: str = "", shelf: str = "", category: str = "", sub: str = "", q: str = "",
+    sort: str = "item", db: Session = Depends(get_db), user=Depends(get_current_user),
 ):
     if not user:
         return RedirectResponse("/login", status_code=302)
     if not is_staff(user):
         return RedirectResponse("/pos", status_code=302)
-    d1, d2, shelf, category, q, sort = _items_sold_filters(day, to, shelf, category, q, sort)
-    rows = _items_sold_rows(db, d1, d2, shelf, category, q, sort)
+    d1, d2, shelf, category, sub, q, sort = _items_sold_filters(day, to, shelf, category, sub, q, sort)
+    rows = _items_sold_rows(db, d1, d2, shelf, category, sub, q, sort)
+    subs = db.query(models.SubCategory).order_by(models.SubCategory.name)
+    if category.isdigit():  # only the chosen category's sub categories
+        subs = subs.filter(models.SubCategory.category_id == int(category))
     sale_ids = {ln["sale"].id for g in rows for ln in g["lines"]}
     span = timedelta(days=(d2 - d1).days + 1)  # ◀ ▶ move the whole range by its own length
     today = datetime.now(MANILA).date()
@@ -833,9 +844,10 @@ def items_sold_report(
                 ("Last 7 days", today - timedelta(days=6), today),
                 ("This month", today.replace(day=1), today),
             ],
-            "shelf": shelf, "category": category, "q": q, "sort": sort,
+            "shelf": shelf, "category": category, "sub": sub, "q": q, "sort": sort,
             "shelves": db.query(models.Shelf).order_by(models.Shelf.name).all(),
             "categories": db.query(models.Category).order_by(models.Category.name).all(),
+            "subcategories": subs.all(),
             "rows": rows,
             "receipts": len(sale_ids),
             "amount_total": sum((g["amount"] for g in rows), ZERO),
@@ -845,15 +857,15 @@ def items_sold_report(
 
 @router.get("/reports/items-sold/export")
 def export_items_sold(
-    day: str = "", to: str = "", shelf: str = "", category: str = "", q: str = "", sort: str = "item",
+    day: str = "", to: str = "", shelf: str = "", category: str = "", sub: str = "", q: str = "", sort: str = "item",
     db: Session = Depends(get_db), user=Depends(get_current_user),
 ):
     if not user:
         return RedirectResponse("/login", status_code=302)
     if not is_staff(user):
         return RedirectResponse("/pos", status_code=302)
-    d1, d2, shelf, category, q, sort = _items_sold_filters(day, to, shelf, category, q, sort)
-    rows = _items_sold_rows(db, d1, d2, shelf, category, q, sort)
+    d1, d2, shelf, category, sub, q, sort = _items_sold_filters(day, to, shelf, category, sub, q, sort)
+    rows = _items_sold_rows(db, d1, d2, shelf, category, sub, q, sort)
     label = _items_sold_label(d1, d2)
     multi = d1 != d2
 
@@ -873,16 +885,17 @@ def export_items_sold(
     ws = wb.active
     ws.title = "Items Sold"
     _sheet(ws, f"Items sold {'from' if multi else 'on'} {label}",
-           ["Item description", "Total qty", "Unit", "Shelf", "Category", "Receipts", "Amount"])
+           ["Item description", "Total qty", "Unit", "Shelf", "Category", "Sub category", "Receipts", "Amount"])
     for g in rows:
-        ws.append([g["item"], float(g["qty"]), g["unit"], g["shelf"], g["category"], g["receipts"], float(g["amount"])])
-        ws.cell(row=ws.max_row, column=7).number_format = "#,##0.00"
+        ws.append([g["item"], float(g["qty"]), g["unit"], g["shelf"], g["category"], g["subcategory"],
+                   g["receipts"], float(g["amount"])])
+        ws.cell(row=ws.max_row, column=8).number_format = "#,##0.00"
     ws.append([])
-    ws.append([f"{len(rows)} item(s)", "", "", "", "", "TOTAL", float(sum((g["amount"] for g in rows), ZERO))])
-    ws.cell(row=ws.max_row, column=7).number_format = "#,##0.00"
+    ws.append([f"{len(rows)} item(s)", "", "", "", "", "", "TOTAL", float(sum((g["amount"] for g in rows), ZERO))])
+    ws.cell(row=ws.max_row, column=8).number_format = "#,##0.00"
     for cell in ws[ws.max_row]:
         cell.font = Font(bold=True)
-    for i, width in enumerate([44, 11, 10, 20, 18, 10, 14], start=1):
+    for i, width in enumerate([44, 11, 10, 20, 18, 18, 10, 14], start=1):
         ws.column_dimensions[get_column_letter(i)].width = width
 
     # Sheet 2: the invoices behind each item, in the same item order.
