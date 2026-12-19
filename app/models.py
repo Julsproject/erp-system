@@ -19,6 +19,7 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.orm import relationship
@@ -1127,8 +1128,15 @@ class StockCount(Base):
     # stock_count._apply_effective_date_rebase) — set once, so it can never
     # double-apply, and effective_date can no longer be edited afterward.
     effective_applied_at = Column(DateTime(timezone=True), nullable=True)
+    # A count worked by shelf: one StockCountForm per shelf, each counted by
+    # its own person, and an item found on two shelves is added together.
+    # Its lines are then totals the forms keep up to date (count_forms.py) —
+    # not edited directly — and only a manager/admin finishes it.
+    by_shelf = Column(Boolean, nullable=False, server_default="false", default=False)
 
     lines = relationship("StockCountLine", back_populates="stock_count", cascade="all, delete-orphan")
+    forms = relationship("StockCountForm", back_populates="stock_count", cascade="all, delete-orphan",
+                         order_by="StockCountForm.id")
 
 
 class StockCountLine(Base):
@@ -1158,10 +1166,65 @@ class StockCountLine(Base):
     include_in_beginning = Column(Boolean, nullable=False, server_default="true", default=True)
     include_changed_at = Column(DateTime(timezone=True), nullable=True)
     include_changed_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    # Review of a count by shelf, before it's finished: "recount" sends the
+    # item back to whoever counted it; "accepted" means its short/over was
+    # checked and stands. Cleared when the item is counted again.
+    review_status = Column(String(10), nullable=True)
+    reviewed_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
 
     stock_count = relationship("StockCount", back_populates="lines")
     product = relationship("Product")
     include_changer = relationship("User", foreign_keys=[include_changed_by])
+    reviewer = relationship("User", foreign_keys=[reviewed_by])
+
+
+class StockCountForm(Base):
+    """One shelf's count form inside a count by shelf — what one person
+    counts. A big shelf can have a second form (part 2) for a second person;
+    their entries simply add up like any other shelf's."""
+    __tablename__ = "stock_count_forms"
+
+    id = Column(Integer, primary_key=True)
+    stock_count_id = Column(Integer, ForeignKey("stock_counts.id"), nullable=False, index=True)
+    shelf_id = Column(Integer, ForeignKey("shelves.id"), nullable=True)   # None = items with no shelf
+    part = Column(Integer, nullable=False, server_default="1", default=1)
+    assigned_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    status = Column(String(10), nullable=False, server_default="open", default="open")  # open | done
+    done_at = Column(DateTime(timezone=True), nullable=True)
+    done_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    stock_count = relationship("StockCount", back_populates="forms")
+    shelf = relationship("Shelf")
+    assigned_user = relationship("User", foreign_keys=[assigned_user_id])
+    done_user = relationship("User", foreign_keys=[done_by])
+    entries = relationship("StockCountEntry", back_populates="form", cascade="all, delete-orphan")
+
+    @property
+    def label(self) -> str:
+        name = self.shelf.name if self.shelf else "No shelf"
+        return f"{name} ({self.part})" if (self.part or 1) > 1 else name
+
+
+class StockCountEntry(Base):
+    """How many of one item were counted on one shelf form. The item's line
+    on the count is the sum of its entries across every form."""
+    __tablename__ = "stock_count_entries"
+    __table_args__ = (UniqueConstraint("form_id", "product_id", name="uq_stock_count_entry_form_product"),)
+
+    id = Column(Integer, primary_key=True)
+    stock_count_id = Column(Integer, ForeignKey("stock_counts.id"), nullable=False, index=True)
+    form_id = Column(Integer, ForeignKey("stock_count_forms.id"), nullable=False, index=True)
+    product_id = Column(Integer, ForeignKey("products.id"), nullable=False, index=True)
+    counted_qty = Column(Numeric(18, 6), nullable=False, server_default="0")
+    unit_breakdown = Column(Text, nullable=True)   # same JSON as StockCountLine.unit_breakdown
+    counted_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    counted_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    form = relationship("StockCountForm", back_populates="entries")
+    product = relationship("Product")
+    counter = relationship("User", foreign_keys=[counted_by])
 
 
 class ExpenseCategory(Base):

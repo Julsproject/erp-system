@@ -98,12 +98,13 @@
 </head>
 <body>
   <div class="top">
-    <div><b>Scanner</b> <span class="who">· {{ user.username }}</span></div>
-    <div><a href="/">Full menu</a><a href="/logout">Sign out</a></div>
+    <div><b>{{ 'Count' if is_counter else 'Scanner' }}</b> <span class="who">· {{ user.username }}</span></div>
+    <div>{% if not is_counter %}<a href="/">Full menu</a>{% endif %}<a href="/logout">Sign out</a></div>
   </div>
 
   <div class="wrap">
-    <div class="tabs" role="tablist">
+    {# A Counter helper only counts its shelf forms — no Check (stock) or Shelf tab. #}
+    <div class="tabs" role="tablist" {% if is_counter %}style="display:none"{% endif %}>
       <button class="tab" data-mode="check" role="tab">Check</button>
       <button class="tab" data-mode="count" role="tab">Count</button>
       <button class="tab" data-mode="shelf" role="tab">Shelf</button>
@@ -138,6 +139,8 @@
 <script>
 const CAN_ASSIGN = {{ 'true' if can_assign else 'false' }};
 const IS_ADMIN = {{ 'true' if is_admin else 'false' }};
+const IS_STAFF = {{ 'true' if is_staff else 'false' }};
+const IS_COUNTER = {{ 'true' if is_counter else 'false' }};
 const START_CODE = {{ start_code|tojson }};
 const START_ID = {{ start_id|int }};
 
@@ -206,13 +209,14 @@ function submitScan() {
 }
 
 // ---- modes ----------------------------------------------------------------
-let mode = sessionStorage.getItem('scanMode') || 'check';
+let mode = IS_COUNTER ? 'count' : (sessionStorage.getItem('scanMode') || 'check');
 const HINTS = {
   check: 'Scan with the Bluetooth scanner, or tap the keyboard to type a name or code.',
   count: 'Scan an item and type how many you counted, or scan every piece of it. Then scan the next item.',
   shelf: 'Pick the shelf you are standing at, then scan each item on it.',
 };
 function setMode(m) {
+  if (IS_COUNTER) m = 'count';
   mode = m;
   try { sessionStorage.setItem('scanMode', m); } catch (e) {}
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.mode === m));
@@ -226,7 +230,7 @@ function setMode(m) {
 document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => setMode(t.dataset.mode)));
 
 function handleScan(code) {
-  if (mode === 'count') return countScan(code);
+  if (mode === 'count') return fm.active ? formScan(code) : countScan(code);
   if (mode === 'shelf') return shelfScan(code);
   lookup({code});
 }
@@ -446,9 +450,12 @@ function fmt(n) { return (Math.round(n * 10000) / 10000).toLocaleString('en-US',
 
 async function countHome(notice) {
   cnt.form = null;
+  if (IS_COUNTER) return formsHome(notice);
   const d = await getJSON('/scan/count' + (cnt.shelfId ? '?shelf_id=' + cnt.shelfId : ''));
   if (mode !== 'count') return;
   if (!d.ok) { out.innerHTML = '<div class="card"><div class="err">' + esc(d.error || 'Something went wrong.') + '</div></div>'; return; }
+  if (d.by_shelf) return formsHome(notice);
+  fm.active = false;
   cnt.count = d.count; cnt.lines = d.lines;
   if (!d.count) {
     out.innerHTML = '<div class="card"><p class="name">No count is open</p>' +
@@ -617,6 +624,254 @@ async function countSave(quiet) {
     const l = r.line, cls = l.variance_kind === 'short' ? 'var-short' : l.variance_kind === 'over' ? 'var-over' : 'var-ok';
     const msg = '<div class="banner ok"><b>Saved: ' + esc(l.name) + '</b>Counted ' + esc(l.counted_text) + ' · <span class="' + cls + '">' + esc(l.variance_text) + '</span></div>';
     if (!quiet) countHome(msg);
+    return true;
+  } catch (e) { if (e.message !== 'signed out') err.textContent = 'No connection to the ERP. Try again.'; return false; }
+}
+
+// ---- Count by shelf: shelf forms -------------------------------------------
+// When the open count is a count by shelf, the Count tab works shelf forms
+// instead: each person opens their shelf and counts only what's on it. What
+// you enter is "how many on THIS shelf" — the same item counted on another
+// shelf is added to it on the computer. Counters and cashiers count blind
+// (no system quantity); managers/admins see the short/over as they go.
+let fm = {active: false, formId: Number(sessionStorage.getItem('fmForm') || 0) || null, form: null, item: null, autoOpened: false};
+
+function fmKeep(id) {
+  fm.formId = id;
+  try { if (id) sessionStorage.setItem('fmForm', id); else sessionStorage.removeItem('fmForm'); } catch (e) {}
+}
+function varSpan(kind, text) {
+  const cls = kind === 'short' ? 'var-short' : kind === 'over' ? 'var-over' : 'var-ok';
+  return '<span class="' + cls + '">' + esc(text) + '</span>';
+}
+function fmErr(msg) { out.innerHTML = '<div class="card"><div class="err">' + esc(msg || 'Something went wrong.') + '</div></div>'; }
+
+async function formsHome(notice) {
+  fm.active = true; fm.item = null;
+  document.getElementById('hint').textContent = 'Open your shelf, then scan each item on it and type how many are there.';
+  if (fm.formId) return formOpen(fm.formId, notice);
+  let d;
+  try { d = await getJSON('/scan/forms'); } catch (e) { if (e.message !== 'signed out') fmErr('No connection to the ERP. Try again.'); return; }
+  if (mode !== 'count') return;
+  if (!d.ok) return fmErr(d.error);
+  if (!d.count) {
+    if (!IS_COUNTER) { fm.active = false; return countHome(notice); }
+    out.innerHTML = (notice || '') + '<div class="card"><p class="name">No count right now</p>' +
+      '<p style="color:var(--muted);margin:4px 0 0">When a manager starts a count by shelf and gives you a shelf, it shows up here.</p>' +
+      '<div class="btns"><button class="btn full" id="fmRefresh">Refresh</button></div></div>';
+    document.getElementById('fmRefresh').addEventListener('click', () => formsHome());
+    return;
+  }
+  // A counter with just one shelf goes straight to it (once — "‹ My shelves" comes back here).
+  if (!d.staff && d.mine.length === 1 && !fm.autoOpened && !notice) { fm.autoOpened = true; return formOpen(d.mine[0].id); }
+  let h = notice || '';
+  h += '<div class="card" style="padding:10px 14px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b>' + esc(d.count.ref) +
+    ' · count by shelf</b><span style="color:var(--muted);font-size:14px">' + esc(d.count.date_label) + '</span></div></div>';
+  h += '<div class="sec">My shelves</div>';
+  h += d.mine.length ? '<div class="list">' + d.mine.map(formRow).join('') + '</div>'
+    : '<div class="card" style="margin-top:6px"><p style="margin:0;color:var(--muted)">No shelf is assigned to you yet. Ask a manager to give you one on the count\'s board.</p></div>';
+  if (d.staff) h += '<div class="sec">All shelves</div><div class="list">' + d.all.map(formRow).join('') + '</div>';
+  out.innerHTML = h;
+  out.querySelectorAll('[data-fid]').forEach(b => b.addEventListener('click', () => formOpen(Number(b.dataset.fid))));
+  focusScan();
+}
+
+function formRow(f) {
+  const st = f.status === 'done' ? '<span class="pill ok">Done</span>' : (f.counted ? '<span class="pill">Counting</span>' : '<span class="pill">Not started</span>');
+  let sub = (f.shelf_items - f.left) + ' of ' + f.shelf_items + ' counted';
+  if (f.assigned) sub += ' · ' + f.assigned;
+  if (f.short !== undefined && (f.short || f.over)) sub += ' · ' + f.short + ' short, ' + f.over + ' over';
+  return '<button class="item" data-fid="' + f.id + '"><span style="float:right">' + st +
+    (f.recount ? ' <span class="pill warn">' + f.recount + ' recount</span>' : '') + '</span>' + esc(f.label) + '<small>' + esc(sub) + '</small></button>';
+}
+
+async function formOpen(fid, notice) {
+  fm.item = null;
+  let d;
+  try { d = await getJSON('/scan/forms/' + fid); } catch (e) { if (e.message !== 'signed out') fmErr('No connection to the ERP. Try again.'); return; }
+  if (mode !== 'count') return;
+  if (!d.ok) { fmKeep(null); return formsHome('<div class="banner bad">' + esc(d.error) + '</div>'); }
+  fmKeep(fid); fm.form = d.form;
+  const f = d.form;
+  let h = notice || '';
+  h += '<div class="card"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">' +
+    '<div><p class="name" style="margin:0">' + esc(f.label) + '</p><div style="color:var(--muted);font-size:14px">' +
+    (f.shelf_items - f.left_n) + ' of ' + f.shelf_items + ' counted' + (f.assigned ? ' · ' + esc(f.assigned) : '') + '</div></div>' +
+    (f.status === 'done' ? '<span class="pill ok">Done</span>' : '<span class="pill">Counting</span>') + '</div>';
+  h += '<div class="btns"><button class="btn" id="fmBack">‹ My shelves</button>';
+  if (f.status === 'open') h += '<button class="btn primary" id="fmDone">Mark done</button>';
+  else if (f.can_reopen) h += '<button class="btn" id="fmReopen">Reopen</button>';
+  h += '</div>';
+  if (f.status === 'done') h += '<div class="banner ok" style="margin:10px 0 0">' + (f.can_edit ? 'This shelf is marked done. You can still correct it.' : 'This shelf is marked done. Ask a manager to reopen it if something needs changing.') + '</div>';
+  h += '</div>';
+  if (d.recount.length) {
+    h += '<div class="card" style="border-color:var(--warn)"><div class="sec" style="margin-top:0;color:var(--warn)">Count these again (' + d.recount.length + ')</div>' +
+      '<p style="margin:0 0 6px;color:var(--muted);font-size:14px">The manager asked for a recount. Scan or tap each one and count it again.</p><div class="list">' +
+      d.recount.map(i => '<button class="item" data-id="' + i.id + '">' + esc(i.name) + '<small>You counted ' + esc(i.text) + '</small></button>').join('') + '</div></div>';
+  }
+  h += '<div class="sec">Not counted yet on this shelf (' + d.left.length + ')</div>';
+  if (d.left.length) {
+    h += '<div class="list">' + d.left.slice(0, 80).map(i => '<button class="item" data-id="' + i.id + '">' + esc(i.name) + '<small>' + (i.barcode ? esc(i.barcode) : 'No barcode — tap to count') + '</small></button>').join('') + '</div>';
+    if (d.left.length > 80) h += '<p style="color:var(--muted);font-size:13px;margin:6px 2px">… and ' + (d.left.length - 80) + ' more.</p>';
+  } else h += '<p style="color:var(--ok);margin:4px 2px">Everything on this shelf is counted.</p>';
+  if (d.counted.length) {
+    h += '<div class="sec">Counted on this shelf (latest first)</div><div class="list">' +
+      d.counted.map(i => '<button class="item" data-id="' + i.id + '">' + esc(i.name) + '<small>' + esc(i.text) +
+        (i.var_text ? ' · ' + varSpan(i.var_kind, i.var_text) : '') + '</small></button>').join('') + '</div>';
+  }
+  out.innerHTML = h;
+  document.getElementById('fmBack').addEventListener('click', () => { fmKeep(null); formsHome(); });
+  const done = document.getElementById('fmDone');
+  if (done) done.addEventListener('click', async () => {
+    const msg = d.left.length
+      ? d.left.length + ' item(s) on ' + f.label + ' are not counted yet. They will be left out unless counted on another shelf.\n\nMark ' + f.label + ' done anyway?'
+      : 'Mark ' + f.label + ' done?';
+    if (!confirm(msg)) return;
+    const r = await getJSON('/scan/forms/' + f.id + '/done', {method: 'POST', body: JSON.stringify({done: true})});
+    if (!r.ok) return formOpen(f.id, '<div class="banner bad">' + esc(r.error) + '</div>');
+    buzz(60);
+    formOpen(f.id, '<div class="banner ok"><b>' + esc(f.label) + ' is done</b>Thank you! The manager will check the numbers.</div>');
+  });
+  const reopen = document.getElementById('fmReopen');
+  if (reopen) reopen.addEventListener('click', async () => {
+    const r = await getJSON('/scan/forms/' + f.id + '/done', {method: 'POST', body: JSON.stringify({done: false})});
+    formOpen(f.id, r.ok ? '' : '<div class="banner bad">' + esc(r.error) + '</div>');
+  });
+  out.querySelectorAll('.list [data-id]').forEach(b => b.addEventListener('click', () => formItem({id: b.dataset.id})));
+  focusScan();
+}
+
+function fmChanged() { return !!fm.item && countValues() !== fm.item.initial; }
+
+async function formScan(code) {
+  if (!fm.formId) return formsHome();
+  const it = fm.item;
+  if (it && it.p.barcode && code === it.p.barcode) {
+    // Same item scanned again: one more of its base unit (3 scans = 3).
+    const inp = out.querySelector('input[data-unit="' + CSS.escape(it.p.unit) + '"]');
+    if (inp) { inp.value = inp.value.trim() === '' ? '2' : fmt((parseFloat(inp.value) || 0) + 1); formTotal(); buzz(30); }
+    return;
+  }
+  // Typed a quantity and went straight on to the next item: save it first.
+  if (it && fmChanged()) { const ok = await formSave(true); if (!ok) return; }
+  formItem({code});
+}
+
+async function formItem(q) {
+  const params = q.id ? 'id=' + q.id : 'code=' + encodeURIComponent(q.code);
+  let d;
+  try { d = await getJSON('/scan/forms/' + fm.formId + '/item?' + params); } catch (e) { if (e.message !== 'signed out') fmErr('No connection to the ERP. Try again.'); return; }
+  if (mode !== 'count') return;
+  const back = '<div class="btns"><button class="btn full" id="fmItemBack">‹ Back to ' + esc(fm.form ? fm.form.label : 'my shelf') + '</button></div>';
+  const bindBack = () => { const b = document.getElementById('fmItemBack'); if (b) b.addEventListener('click', () => formOpen(fm.formId)); };
+  if (!d.ok) { buzz([80, 60, 80]); out.innerHTML = '<div class="card"><div class="err">' + esc(d.error) + '</div>' + back + '</div>'; bindBack(); return; }
+  if (!d.found) {
+    buzz([80, 60, 80]);
+    let h = '';
+    if (d.choices && d.choices.length) {
+      h += '<div class="card"><div class="sec" style="margin-top:0">Which item?</div><div class="list">' +
+        d.choices.map(m => '<button class="item" data-id="' + m.id + '">' + esc(m.name) + '<small>' + esc(m.sub) + '</small></button>').join('') + '</div>' + back + '</div>';
+    } else {
+      h += '<div class="card"><div class="banner warn"><b>Not on file</b>No item has the code <span class="code">' + esc(d.code) + '</span>.</div>' +
+        '<p style="margin:0;color:var(--muted)">Search it by name instead (tap the keyboard button). If you can\'t find it, write it down and tell the manager.</p>' + back + '</div>';
+    }
+    out.innerHTML = h;
+    out.querySelectorAll('.list [data-id]').forEach(b => b.addEventListener('click', () => formItem({id: b.dataset.id})));
+    bindBack(); focusScan(); return;
+  }
+  buzz(40);
+  const p = d.product, e = d.entry;
+  const units = p.units.length ? p.units : [{name: p.unit, factor: 1}];
+  let pre = {};
+  if (e) {
+    if (Object.keys(e.units || {}).length) pre = e.units; else pre[p.unit] = e.plain;
+  }
+  const othersQty = d.others.reduce((s, o) => s + o.qty, 0);
+  fm.item = {p, entry: e, units, initial: '', othersQty, sys: d.system_qty};
+  let h = '';
+  if (d.recount) h += '<div class="banner warn"><b>Count it again</b>The manager asked for a recount of this item.</div>';
+  h += '<div class="card"><p class="name">' + esc(p.name) + '</p>';
+  h += '<div class="code">' + (p.barcode ? esc(p.barcode) : 'No barcode') + '</div>';
+  if (!p.here) h += '<div class="banner warn" style="margin:8px 0 0;font-size:14px">Usually on ' + esc(p.shelf) + '. Count only what is here on ' + esc(fm.form ? fm.form.label : 'this shelf') + '.</div>';
+  const rows = [];
+  d.others.forEach(o => rows.push('<div class="row"><span class="k">Also counted at ' + esc(o.where) + (o.who ? ' (' + esc(o.who) + ')' : '') + '</span><span class="r">' + esc(o.text) + '</span></div>'));
+  if (e) rows.push('<div class="row"><span class="k">You counted here before</span><span class="r">' + esc(e.text) + '</span></div>');
+  if (IS_STAFF && d.system_text) rows.push('<div class="row"><span class="k">System</span><span class="r">' + esc(d.system_text) + '</span></div>');
+  if (rows.length) h += '<div class="rows">' + rows.join('') + '</div>';
+  h += '<div class="sec">How many are on this shelf?</div>';
+  units.forEach(u => {
+    h += '<div class="qrow"><span class="u">' + esc(u.name) + (u.factor !== 1 ? ' <small style="color:var(--muted)">(' + fmt(u.factor) + ' ' + esc(p.unit) + ')</small>' : '') + '</span>' +
+      '<button class="step" data-step="-1" data-for="' + esc(u.name) + '" aria-label="One less">−</button>' +
+      '<input inputmode="decimal" data-unit="' + esc(u.name) + '" data-factor="' + u.factor + '" value="' + esc(pre[u.name] || '') + '" placeholder="0">' +
+      '<button class="step" data-step="1" data-for="' + esc(u.name) + '" aria-label="One more">+</button></div>';
+  });
+  h += '<div class="tot"><span>On this shelf <b id="cTot"></b></span><span id="cVar"></span></div>';
+  h += '<div class="err" id="cErr"></div>';
+  h += '<div class="btns"><button class="btn" id="cCancel">Back</button><button class="btn primary" id="cSave">' + (e ? 'Save recount' : 'Save') + '</button>';
+  if (!e) h += '<button class="btn full" id="cZero">Not here (0)</button>';
+  else h += '<button class="btn full" id="cRemove" style="color:var(--bad)">Remove from this shelf</button>';
+  h += '</div></div>';
+  out.innerHTML = h;
+  out.querySelectorAll('input[data-unit]').forEach(i => i.addEventListener('input', formTotal));
+  out.querySelectorAll('input[data-unit]').forEach(i => i.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); formSave(); } }));
+  out.querySelectorAll('.step').forEach(b => b.addEventListener('click', () => {
+    const i = out.querySelector('input[data-unit="' + CSS.escape(b.dataset.for) + '"]');
+    i.value = fmt(Math.max(0, (parseFloat(i.value) || 0) + Number(b.dataset.step)));
+    formTotal();
+  }));
+  document.getElementById('cSave').addEventListener('click', () => formSave());
+  document.getElementById('cCancel').addEventListener('click', () => formOpen(fm.formId));
+  const zero = document.getElementById('cZero');
+  if (zero) zero.addEventListener('click', () => {
+    const inputs = out.querySelectorAll('input[data-unit]');
+    inputs.forEach((i, k) => i.value = k === inputs.length - 1 ? '0' : '');
+    formSave();
+  });
+  const rm = document.getElementById('cRemove');
+  if (rm) rm.addEventListener('click', async () => {
+    if (!confirm('Take “' + p.name + '” off ' + (fm.form ? fm.form.label : 'this shelf') + '? Counts on other shelves stay.')) return;
+    const r = await getJSON('/scan/forms/' + fm.formId + '/remove', {method: 'POST', body: JSON.stringify({product_id: p.id})});
+    if (!r.ok) { document.getElementById('cErr').textContent = r.error; return; }
+    formOpen(fm.formId, '<div class="banner ok"><b>Removed from this shelf</b>' + esc(p.name) + '</div>');
+  });
+  fm.item.initial = countValues();
+  formTotal();
+  focusScan();
+}
+
+function formTotal() {
+  const it = fm.item; if (!it) return;
+  let tot = 0, any = false;
+  out.querySelectorAll('input[data-unit]').forEach(i => { if (i.value.trim() !== '') { any = true; tot += (parseFloat(i.value) || 0) * Number(i.dataset.factor); } });
+  document.getElementById('cTot').textContent = any ? fmt(tot) + ' ' + it.p.unit : '—';
+  const el = document.getElementById('cVar');
+  // Blind count: only a manager/admin sees how it compares with the system.
+  if (!any || !IS_STAFF || it.sys === undefined) { el.textContent = ''; return; }
+  const all = tot + it.othersQty, v = Math.round((all - it.sys) * 10000) / 10000;
+  el.className = v === 0 ? 'var-ok' : v < 0 ? 'var-short' : 'var-over';
+  el.textContent = (it.othersQty ? 'all shelves ' + fmt(all) + ': ' : '') + (v === 0 ? 'matches' : fmt(Math.abs(v)) + ' ' + it.p.unit + (v < 0 ? ' short' : ' over'));
+}
+
+async function formSave(quiet) {
+  const it = fm.item; if (!it) return false;
+  const err = document.getElementById('cErr'); err.textContent = '';
+  const units = {}; let any = false, bad = false;
+  out.querySelectorAll('input[data-unit]').forEach(i => {
+    const v = i.value.trim();
+    if (v !== '') { any = true; if (isNaN(Number(v)) || Number(v) < 0) bad = true; }
+    units[i.dataset.unit] = v;
+  });
+  if (!any) { err.textContent = 'Enter how many are on this shelf (0 if there are none).'; return false; }
+  if (bad) { err.textContent = 'Use numbers only, 0 or more.'; return false; }
+  const body = it.units.length > 1 ? {product_id: it.p.id, units} : {product_id: it.p.id, counted_qty: units[it.p.unit]};
+  try {
+    const r = await getJSON('/scan/forms/' + fm.formId + '/save', {method: 'POST', body: JSON.stringify(body)});
+    if (!r.ok) { err.textContent = r.error || 'Could not save.'; buzz([80, 60, 80]); return false; }
+    buzz(40);
+    fm.item = null;
+    const msg = '<div class="banner ok"><b>Saved: ' + esc(r.name) + '</b>' + esc(r.text) + ' on this shelf' +
+      (r.var_text ? ' · ' + varSpan(r.var_kind, r.var_text) : '') + '</div>';
+    if (!quiet) formOpen(fm.formId, msg);
     return true;
   } catch (e) { if (e.message !== 'signed out') err.textContent = 'No connection to the ERP. Try again.'; return false; }
 }

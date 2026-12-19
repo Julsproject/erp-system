@@ -1,0 +1,176 @@
+{% extends "base.html" %}
+{% block title %}{{ form.label }} · {{ count.ref_no }} · {{ app_name }}{% endblock %}
+{% block content %}
+<style>
+  .cf-units { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .cf-units label { margin: 0; font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 4px; }
+  .cf-units input { width: 76px; text-align: right; padding: 5px 7px; }
+  .cf-state { font-size: 12px; white-space: nowrap; }
+  .cf-state.saved { color: var(--ok); }
+  .cf-state.err { color: var(--danger); }
+  .cf-short { color: var(--danger); font-weight: 700; }
+  .cf-over { color: var(--warn); font-weight: 700; }
+  .cf-ok { color: var(--ok); font-weight: 700; }
+  tr.cf-added td { background: #eff6ff; }
+  .cf-others { font-size: 12.5px; color: var(--muted); }
+  .head-actions .btn-secondary { white-space: nowrap; }
+</style>
+
+<div class="page-head">
+  <div>
+    <h1 class="page-title">{{ form.label }}
+      {% if form.status == 'done' %}<span class="txn" style="background:#f0fdf4;color:#15803d;">done</span>
+      {% else %}<span class="txn" style="background:#eff6ff;color:#1d4ed8;">open</span>{% endif %}
+    </h1>
+    <p class="muted">{{ count.ref_no }} · counter: <strong>{{ (form.assigned_user.full_name or form.assigned_user.username) if form.assigned_user else 'not assigned' }}</strong>
+      · <span id="countedN">{{ counted }}</span> item(s) on this form.
+      Type what was counted <strong>on this shelf only</strong>. Leave an item blank if it wasn't counted; enter 0 (or click Not here) if it isn't on this shelf.</p>
+  </div>
+  <div class="head-actions">
+    <a class="btn-secondary" href="/stock-count/{{ count.id }}/forms/{{ form.id }}/print" target="_blank">🖨 Print sheet</a>
+    <form method="post" action="/stock-count/{{ count.id }}/forms/{{ form.id }}/done" style="margin:0;">
+      <input type="hidden" name="done" value="{{ 0 if form.status == 'done' else 1 }}">
+      <input type="hidden" name="back" value="/stock-count/{{ count.id }}/forms/{{ form.id }}">
+      <button class="btn-secondary" type="submit">{{ 'Reopen' if form.status == 'done' else '✓ Mark done' }}</button>
+    </form>
+    <a class="btn-link" href="/stock-count/{{ count.id }}/board">← Board</a>
+  </div>
+</div>
+
+<section class="card pos-search-panel" style="margin-bottom:14px;">
+  <input id="findBox" class="search pos-search" type="search" placeholder="Found something that isn't listed? Scan or type its name to add it to this shelf…" autocomplete="off">
+  <div id="findChoices" class="pos-results" style="display:none;"></div>
+  <p class="muted" id="findMsg" style="font-size:12.5px;margin:8px 0 0;"></p>
+</section>
+
+<div class="table-wrap">
+  <table class="grid" id="cfTable">
+    <thead>
+      <tr><th style="width:36px;">#</th><th>Item</th><th>Counted on this shelf</th><th>Also counted on</th><th>System</th><th>Total vs system</th><th></th></tr>
+    </thead>
+    <tbody>
+      {% for r in rows %}
+      <tr data-pid="{{ r.p.id }}" data-units="{{ 1 if r.units else 0 }}" data-base="{{ r.unit }}" data-has="{{ 1 if r.has_entry else 0 }}"
+          id="p{{ r.p.id }}" class="{{ 'cf-added' if r.added }}">
+        <td class="muted">{{ loop.index }}</td>
+        <td class="strong">{{ r.p.name }}
+          <div class="muted" style="font-size:12px;font-weight:400;">{{ r.p.barcode or 'no barcode' }}{% if r.extra %} · usually on {{ r.p.shelf.name if r.p.shelf else 'no shelf' }}{% endif %}</div>
+          {% if r.review == 'recount' %}<span class="warn-tag">recount</span>{% elif r.review == 'accepted' %}<span class="warn-tag" style="background:#f0fdf4;color:#15803d;">accepted</span>{% endif %}
+        </td>
+        <td>
+          <div class="cf-units">
+            {% if r.units %}
+              {% for u in r.units %}
+              <label><input type="number" step="any" min="0" data-unit="{{ u.name }}" value="{{ r.had.get(u.name, '') }}" placeholder="—">{{ u.name }}</label>
+              {% endfor %}
+            {% else %}
+              <label><input type="number" step="any" min="0" data-unit="" value="{{ r.value }}" placeholder="—">{{ r.unit }}</label>
+            {% endif %}
+          </div>
+        </td>
+        <td class="cf-others">
+          {% for o in r.others %}<div>{{ o.where }}{% if o.who %} ({{ o.who }}){% endif %}: <strong>{{ o.text }}</strong></div>{% else %}—{% endfor %}
+        </td>
+        <td class="muted" style="font-size:13px;">{{ r.system_text }}</td>
+        <td class="cf-var"><span class="{{ {'short': 'cf-short', 'over': 'cf-over', 'ok': 'cf-ok'}.get(r.var_kind, '') }}">{{ r.var_text or '—' }}</span></td>
+        <td style="white-space:nowrap;">
+          <button type="button" class="btn-link" style="font-size:12.5px;" onclick="notHere(this)" title="Not on this shelf — count it as 0 here">Not here</button>
+          <span class="cf-state"></span>
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="7" class="empty">No items on this shelf. Use the box above to add what you found.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<script>
+const FORM_ID = {{ form.id }};
+const COUNT_ID = {{ count.id }};
+
+document.addEventListener('wheel', function (e) {
+  const el = e.target;
+  if (el && el.tagName === 'INPUT' && el.type === 'number' && el === document.activeElement) el.blur();
+}, { passive: true });
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+async function post(url, body) {
+  const r = await fetch(url, {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  try { return await r.json(); } catch (e) { return {ok: false, error: 'Something went wrong.'}; }
+}
+
+async function saveRow(tr) {
+  const state = tr.querySelector('.cf-state');
+  const inputs = Array.from(tr.querySelectorAll('input[data-unit]'));
+  const vals = inputs.map(i => i.value.trim());
+  const pid = Number(tr.dataset.pid);
+  state.className = 'cf-state'; state.textContent = 'saving…';
+  let r;
+  if (vals.every(v => v === '')) {
+    if (tr.dataset.has !== '1') { state.textContent = ''; return; }
+    r = await post('/scan/forms/' + FORM_ID + '/remove', {product_id: pid});
+    if (r.ok) { tr.dataset.has = '0'; bump(-1); setVar(tr, null); state.className = 'cf-state saved'; state.textContent = 'cleared'; return; }
+  } else {
+    const body = {product_id: pid};
+    if (tr.dataset.units === '1') { body.units = {}; inputs.forEach(i => body.units[i.dataset.unit] = i.value.trim()); }
+    else body.counted_qty = vals[0];
+    r = await post('/scan/forms/' + FORM_ID + '/save', body);
+    if (r.ok) {
+      if (tr.dataset.has !== '1') { tr.dataset.has = '1'; bump(1); }
+      setVar(tr, r); state.className = 'cf-state saved'; state.textContent = '✓ saved'; return;
+    }
+  }
+  state.className = 'cf-state err'; state.textContent = r.error || 'Not saved';
+}
+function setVar(tr, r) {
+  const cell = tr.querySelector('.cf-var');
+  if (!r || !r.var_text) { cell.innerHTML = '—'; return; }
+  const cls = {short: 'cf-short', over: 'cf-over', ok: 'cf-ok'}[r.var_kind] || '';
+  cell.innerHTML = '<span class="' + cls + '">' + esc(r.var_text) + '</span><div class="muted" style="font-size:12px;">total ' + esc(r.total_text) + '</div>';
+}
+function bump(n) { const el = document.getElementById('countedN'); el.textContent = Number(el.textContent) + n; }
+function notHere(btn) {
+  const tr = btn.closest('tr');
+  const inputs = tr.querySelectorAll('input[data-unit]');
+  inputs.forEach((i, k) => i.value = k === inputs.length - 1 ? '0' : '');
+  saveRow(tr);
+}
+document.querySelectorAll('#cfTable input[data-unit]').forEach(i => {
+  i.addEventListener('change', () => saveRow(i.closest('tr')));
+  i.addEventListener('keydown', e => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    // Enter jumps to the next row's first box, like a paper sheet.
+    const next = i.closest('tr').nextElementSibling;
+    const box = next && next.querySelector('input[data-unit]');
+    if (box) box.focus(); else i.blur();
+  });
+});
+
+// Add an item that isn't on this shelf's list.
+const findBox = document.getElementById('findBox');
+const findChoices = document.getElementById('findChoices');
+const findMsg = document.getElementById('findMsg');
+function goTo(id) {
+  const row = document.getElementById('p' + id);
+  if (row) { row.scrollIntoView({block: 'center'}); const i = row.querySelector('input[data-unit]'); if (i) i.focus(); return; }
+  location.href = '/stock-count/' + COUNT_ID + '/forms/' + FORM_ID + '?add=' + id + '#p' + id;
+}
+async function find() {
+  const q = findBox.value.trim();
+  if (!q) return;
+  findMsg.textContent = '';
+  const r = await fetch('/scan/forms/' + FORM_ID + '/item?code=' + encodeURIComponent(q), {credentials: 'same-origin'}).then(x => x.json());
+  if (!r.ok) { findMsg.textContent = r.error || 'Not found.'; return; }
+  if (r.found) { findBox.value = ''; findChoices.style.display = 'none'; goTo(r.product.id); return; }
+  if (!r.choices.length) { findMsg.textContent = 'No item matches “' + q + '”.'; findChoices.style.display = 'none'; return; }
+  findChoices.innerHTML = r.choices.map(c => '<div class="pos-item" data-id="' + c.id + '" style="cursor:pointer;"><div class="pos-item-main"><span class="pos-item-name">' + esc(c.name) + '</span></div></div>').join('');
+  findChoices.style.display = 'block';
+  findChoices.querySelectorAll('[data-id]').forEach(el => el.addEventListener('click', () => goTo(el.dataset.id)));
+}
+findBox.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); find(); } });
+</script>
+{% endblock %}

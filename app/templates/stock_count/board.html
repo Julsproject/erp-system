@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% block title %}{{ count.ref_no }} · Count by shelf · {{ app_name }}{% endblock %}
+{% block content %}
+<style>
+  .sb-bar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+  .sb-bar i { display: block; height: 100%; background: var(--brand); }
+  .sb-bar i.full { background: var(--ok); }
+  .sb-prog { display: flex; align-items: center; gap: 8px; min-width: 190px; }
+  .sb-prog .sb-bar { min-width: 60px; }
+  .head-actions .btn, .head-actions .btn-secondary { white-space: nowrap; }
+  .sb-prog .sb-bar { flex: 1; }
+  .sb-prog span { font-size: 12.5px; white-space: nowrap; color: var(--muted); }
+  .sb-status { font-size: 11px; font-weight: 700; padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
+  .sb-status.done { background: var(--ok-tint); color: var(--ok); }
+  .sb-status.counting { background: #eff6ff; color: #1d4ed8; }
+  .sb-status.todo { background: #f1f5f9; color: #64748b; }
+  .sb-short { color: var(--danger); font-weight: 700; }
+  .sb-over { color: var(--warn); font-weight: 700; }
+  .sb-head { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .sb-tile { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; }
+  .sb-tile .l { font-size: 12.5px; color: var(--muted); }
+  .sb-tile .v { font-size: 20px; font-weight: 700; margin-top: 2px; line-height: 1.25; }
+  .sb-tile .v.sm { font-size: 17px; }
+  .sb-tile .s { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+  .sb-assign select { padding: 4px 6px; font-size: 13px; max-width: 170px; }
+  @media (max-width: 900px) { .sb-head { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style>
+
+<div class="page-head">
+  <div>
+    <h1 class="page-title">{{ count.ref_no }} <span class="txn" style="background:#eff6ff;color:#1d4ed8;">count by shelf</span></h1>
+    <p class="muted">One count for the whole store, one form per shelf. Each person counts only their shelf on the phone
+      (Scanner → Count) or on a printed sheet. An item found on two shelves is added together.</p>
+    <form method="post" action="/stock-count/{{ count.id }}/set-count-date" style="display:flex;align-items:center;gap:6px;margin-top:6px;flex-wrap:wrap;">
+      <input type="hidden" name="back" value="/stock-count/{{ count.id }}/board">
+      <span class="muted" style="font-size:13px;">Count date (the day the shelves are physically counted):</span>
+      <input type="date" name="count_date" value="{{ count.count_date.isoformat() if count.count_date else '' }}" max="{{ today_iso }}" style="padding:4px 8px;font-size:13px;">
+      <button class="btn-link" type="submit" style="font-size:13px;">Save</button>
+    </form>
+  </div>
+  <div class="head-actions">
+    {% if is_admin %}<a class="btn-secondary" href="/users">👤 Counter accounts</a>{% endif %}
+    <a class="btn" href="/stock-count/{{ count.id }}/review">Review &amp; finish →</a>
+  </div>
+</div>
+
+{% if msg %}<div class="alert" style="background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8;">{{ msg }}</div>{% endif %}
+
+{% set pct = (100 * counted_items / total_items)|round|int if total_items else 0 %}
+<div class="sb-head">
+  <div class="sb-tile"><div class="l">Items counted</div><div class="v">{{ '{:,}'.format(counted_items) }} <span style="font-size:14px;color:var(--muted);font-weight:500;">of {{ '{:,}'.format(total_items) }}</span></div>
+    <div class="sb-bar" style="margin-top:8px;"><i style="width:{{ pct }}%"></i></div></div>
+  <div class="sb-tile"><div class="l">Shelf forms</div><div class="v">{{ done }} done</div><div class="s">{{ started }} counting · {{ not_started }} not started</div></div>
+  <div class="sb-tile"><div class="l">So far</div><div class="v sm"><span class="sb-short">{{ short }}</span> short · <span class="sb-over">{{ over }}</span> over</div><div class="s">Counters don't see these.</div></div>
+  <div class="sb-tile"><div class="l">Sent back for recount</div><div class="v">{{ recount }}</div><div class="s">{% if recount %}<a class="btn-link" style="font-size:12.5px;" href="/stock-count/{{ count.id }}/review?view=recount">See them</a>{% else %}None waiting{% endif %}</div></div>
+</div>
+
+<div class="table-wrap">
+  <table class="grid">
+    <thead>
+      <tr><th>Shelf form</th><th>Counter</th><th>Status</th><th>Items on this shelf</th><th class="num">On this form</th><th>Short / over</th><th></th></tr>
+    </thead>
+    <tbody>
+      {% for r in rows %}
+      {% set st = 'done' if r.status == 'done' else ('counting' if r.counted else 'todo') %}
+      <tr>
+        <td class="strong">{{ r.label }}
+          {% if r.recount %}<span class="warn-tag" title="Items sent back for a recount">{{ r.recount }} to recount</span>{% endif %}
+        </td>
+        <td class="sb-assign">
+          <form method="post" action="/stock-count/{{ count.id }}/forms/{{ r.id }}/assign" style="margin:0;">
+            <select name="user_id" onchange="this.form.submit()" aria-label="Counter for {{ r.label }}">
+              <option value="0">— Not assigned —</option>
+              {% for u in counters %}
+              <option value="{{ u.id }}" {{ 'selected' if u.id == r.assigned_id }}>{{ u.full_name or u.username }}{% if u.role != 'counter' %} ({{ u.role }}){% endif %}</option>
+              {% endfor %}
+            </select>
+          </form>
+        </td>
+        <td><span class="sb-status {{ st }}">{{ {'done': 'Done', 'counting': 'Counting', 'todo': 'Not started'}[st] }}</span></td>
+        <td>
+          <div class="sb-prog"><div class="sb-bar"><i class="{{ 'full' if r.left == 0 }}" style="width:{{ r.pct }}%"></i></div>
+            <span>{{ r.shelf_items - r.left }}/{{ r.shelf_items }}{% if r.left and r.status == 'done' %} · {{ r.left }} not counted{% endif %}</span></div>
+        </td>
+        <td class="num">{{ r.counted }}</td>
+        <td>{% if r.short or r.over %}<span class="sb-short">{{ r.short }}</span> / <span class="sb-over">{{ r.over }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td>
+          <div class="row-actions">
+            <a class="btn-link" href="/stock-count/{{ count.id }}/forms/{{ r.id }}">Open</a>
+            <a class="btn-link" href="/stock-count/{{ count.id }}/forms/{{ r.id }}/print" target="_blank" title="Print a paper count sheet for this shelf">Print</a>
+            <form method="post" action="/stock-count/{{ count.id }}/forms/{{ r.id }}/done">
+              <input type="hidden" name="done" value="{{ 0 if r.status == 'done' else 1 }}">
+              <button class="btn-link" type="submit"
+                {% if r.status != 'done' and r.left %}onclick="return confirm({{ (r.left ~ ' item(s) on ' ~ r.label ~ ' are not counted yet. They will be left out (stock unchanged) unless counted on another shelf. Mark it done anyway?')|tojson }})"{% endif %}>
+                {{ 'Reopen' if r.status == 'done' else 'Mark done' }}</button>
+            </form>
+            {% if not r.counted %}
+            <form method="post" action="/stock-count/{{ count.id }}/forms/{{ r.id }}/delete" onsubmit="return confirm({{ ('Remove the form ' ~ r.label ~ '?')|tojson }})">
+              <button class="btn-link danger" type="submit" title="Remove this form (only while nothing is counted on it)">✕</button>
+            </form>
+            {% endif %}
+          </div>
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="7" class="empty">No shelf forms. Add one below.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div style="display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;align-items:flex-end;margin-top:16px;">
+  <form method="post" action="/stock-count/{{ count.id }}/forms/add" style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;">
+    <label style="margin:0;font-size:12.5px;color:var(--muted);">Add a form — a second person on a big shelf, or an empty shelf
+      <select name="shelf_id" style="display:block;margin-top:4px;" required>
+        <option value="">Pick a shelf…</option>
+        {% for s in shelves %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}
+        <option value="0">No shelf (items with no shelf yet)</option>
+      </select>
+    </label>
+    <button class="btn-secondary" type="submit">+ Add form</button>
+  </form>
+  <form method="post" action="/stock-count/{{ count.id }}/cancel"
+        onsubmit="return confirm('Cancel {{ count.ref_no }}? Every shelf form and what was counted on it is thrown away, and no stock changes.');">
+    <input type="hidden" name="back" value="/stock-count">
+    <button class="btn-secondary" type="submit" style="color:var(--danger);">Cancel this count</button>
+  </form>
+</div>
+{% endblock %}

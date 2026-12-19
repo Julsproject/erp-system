@@ -472,10 +472,21 @@ def _count_url(count_id, back="", **params):
     return url_with(f"/stock-count/{count_id}", back=safe_back_url(back, ""), **params)
 
 
+# A count by shelf (count_forms.py) keeps each line as the SUM of what every
+# shelf form counted for that item — so nothing on this page may add, edit or
+# remove its lines directly, or the sum and the forms would disagree.
+BY_SHELF_MSG = ("This count is by shelf — counts go on the shelf forms "
+                "(the phone's Count tab, or the count's shelf board on the computer).")
+
+
+def _by_shelf_refusal():
+    return JSONResponse({"ok": False, "error": BY_SHELF_MSG}, status_code=400)
+
+
 @router.get("/stock-count", response_class=HTMLResponse)
 def stock_count_list(
     request: Request, page: int = 1, bulk_msg: int = 0, bulk_error: str = "",
-    missing_effective: int = 0,
+    missing_effective: int = 0, start_error: str = "",
     db: Session = Depends(get_db), user=Depends(get_current_user),
 ):
     if not user:
@@ -504,7 +515,7 @@ def stock_count_list(
         "stock_count/list.html",
         {"request": request, "app_name": request.app.title, "user": user,
          "open_count": open_count, "past": past, "page": page, "pages": pages, "total": total,
-         "bulk_msg": bulk_msg, "bulk_error": bulk_error,
+         "bulk_msg": bulk_msg, "bulk_error": bulk_error, "start_error": start_error,
          "missing_effective": missing_effective, "missing_effective_count": missing_effective_count},
     )
 
@@ -517,6 +528,8 @@ def stock_count_start(db: Session = Depends(get_db), user=Depends(get_current_us
         return RedirectResponse("/pos", status_code=302)
     existing = db.query(models.StockCount).filter(models.StockCount.status == "open").first()
     if existing:
+        if existing.by_shelf and not is_staff(user):
+            return RedirectResponse("/stock-count", status_code=302)
         return RedirectResponse(f"/stock-count/{existing.id}", status_code=302)
     count = models.StockCount(status="open", created_by=user.id, count_date=date.today())
     db.add(count)
@@ -541,6 +554,14 @@ def stock_count_view(
     count = db.get(models.StockCount, count_id)
     if not count:
         return RedirectResponse(back, status_code=302)
+    if count.by_shelf and count.status == "open":
+        # An open count by shelf is run from its board (count_forms.py); a
+        # cashier counts blind on the phone, so never sees this sheet's
+        # system quantities while it's open.
+        if not is_staff(user):
+            return RedirectResponse("/stock-count", status_code=302)
+        msg = {"invalid": "Enter a valid count date.", "future": "The count date can't be in the future."}.get(date_error, "")
+        return RedirectResponse(url_with(f"/stock-count/{count.id}/board", msg=msg), status_code=302)
     line_rows = (
         db.query(models.StockCountLine)
         .filter(models.StockCountLine.stock_count_id == count.id)
@@ -698,6 +719,8 @@ def stock_count_scan(count_id: int, data: dict, db: Session = Depends(get_db), u
     count = db.get(models.StockCount, count_id)
     if not count or count.status != "open":
         return JSONResponse({"ok": False, "error": "This count isn't open anymore."}, status_code=400)
+    if count.by_shelf:
+        return _by_shelf_refusal()
 
     add_qty = _dec(data.get("qty"), "1")
 
@@ -745,6 +768,8 @@ def stock_count_add_shelf(count_id: int, data: dict, db: Session = Depends(get_d
     count = db.get(models.StockCount, count_id)
     if not count or count.status != "open":
         return JSONResponse({"ok": False, "error": "This count isn't open anymore."}, status_code=400)
+    if count.by_shelf:
+        return _by_shelf_refusal()
 
     try:
         shelf_id = int(data.get("shelf_id") or 0)
@@ -840,6 +865,8 @@ def stock_count_add_negatives(count_id: int, back: str = Form(""), db: Session =
     count = db.get(models.StockCount, count_id)
     if not count or count.status != "open":
         return JSONResponse({"ok": False, "error": "This count isn't open anymore."}, status_code=400)
+    if count.by_shelf:
+        return _by_shelf_refusal()
 
     for product in _uncounted_negatives(db, count):
         db.add(models.StockCountLine(
@@ -859,6 +886,8 @@ def stock_count_import_form(count_id: int, request: Request, back: str = "", db:
     count = db.get(models.StockCount, count_id)
     if not count or count.status != "open":
         return RedirectResponse("/stock-count", status_code=302)
+    if count.by_shelf:
+        return RedirectResponse(f"/stock-count/{count.id}/board", status_code=302)
     shelves = db.query(models.Shelf).order_by(models.Shelf.name).all()
     return templates.TemplateResponse(
         "stock_count/import.html",
@@ -881,6 +910,8 @@ def stock_count_import_upload(
     count = db.get(models.StockCount, count_id)
     if not count or count.status != "open":
         return RedirectResponse("/stock-count", status_code=302)
+    if count.by_shelf:
+        return RedirectResponse(f"/stock-count/{count.id}/board", status_code=302)
 
     contents = file.file.read()
     rows, error = _parse_upload(
@@ -1081,6 +1112,8 @@ def stock_count_add_products(count_id: int, data: dict, db: Session = Depends(ge
     count = db.get(models.StockCount, count_id)
     if not count or count.status != "open":
         return JSONResponse({"ok": False, "error": "This count isn't open anymore."}, status_code=400)
+    if count.by_shelf:
+        return _by_shelf_refusal()
 
     try:
         product_ids = {int(i) for i in (data.get("product_ids") or [])}
@@ -1120,6 +1153,8 @@ def stock_count_set_line(count_id: int, line_id: int, data: dict, db: Session = 
     count = db.get(models.StockCount, count_id)
     if not count or count.status != "open":
         return JSONResponse({"ok": False, "error": "This count isn't open anymore."}, status_code=400)
+    if count.by_shelf:
+        return _by_shelf_refusal()
     line = db.get(models.StockCountLine, line_id)
     if not line or line.stock_count_id != count.id:
         return JSONResponse({"ok": False, "error": "Line not found."}, status_code=404)
@@ -1146,6 +1181,8 @@ def stock_count_delete_line(count_id: int, line_id: int, db: Session = Depends(g
     count = db.get(models.StockCount, count_id)
     if not count or count.status != "open":
         return JSONResponse({"ok": False, "error": "This count isn't open anymore."}, status_code=400)
+    if count.by_shelf:
+        return _by_shelf_refusal()
     line = db.get(models.StockCountLine, line_id)
     if not line or line.stock_count_id != count.id:
         return JSONResponse({"ok": False, "error": "Line not found."}, status_code=404)
@@ -1164,6 +1201,8 @@ def stock_count_set_line_units(count_id: int, line_id: int, data: dict, db: Sess
     count = db.get(models.StockCount, count_id)
     if not count or count.status != "open":
         return JSONResponse({"ok": False, "error": "This count isn't open anymore."}, status_code=400)
+    if count.by_shelf:
+        return _by_shelf_refusal()
     line = db.get(models.StockCountLine, line_id)
     if not line or line.stock_count_id != count.id:
         return JSONResponse({"ok": False, "error": "Line not found."}, status_code=404)
@@ -1209,7 +1248,17 @@ def stock_count_complete(count_id: int, request: Request, reason: str = Form("co
     count = db.get(models.StockCount, count_id)
     if not count or count.status != "open":
         return RedirectResponse("/stock-count", status_code=302)
+    if count.by_shelf:
+        # Finished only from its review page, by a manager/admin, once every
+        # shelf form is done (count_forms.count_finish).
+        return RedirectResponse(f"/stock-count/{count.id}/review", status_code=302)
+    complete_count(db, count, reason, user, request)
+    return RedirectResponse(_count_url(count.id, back), status_code=302)
 
+
+def complete_count(db: Session, count: models.StockCount, reason: str, user, request) -> None:
+    """Apply every line's variance as a stock correction, book it, and close
+    the count (commits). Callers check who may finish and that it's open."""
     reason_label = ADJUSTMENT_REASON_LABELS.get(reason, reason)
     count_movements = []
     for line in count.lines:
@@ -1275,7 +1324,6 @@ def stock_count_complete(count_id: int, request: Request, reason: str = Form("co
     except accounting.PostingError:
         pass
     db.commit()
-    return RedirectResponse(_count_url(count.id, back), status_code=302)
 
 
 @router.post("/stock-count/{count_id:int}/cancel")
@@ -1285,6 +1333,10 @@ def stock_count_cancel(count_id: int, back: str = Form(""), db: Session = Depend
     if not is_floor_staff(user):
         return RedirectResponse("/pos", status_code=302)
     count = db.get(models.StockCount, count_id)
+    if count and count.by_shelf and not is_staff(user):
+        # A whole store's count by shelf, many people's work — only a
+        # manager/admin can throw it away.
+        return RedirectResponse(f"/stock-count/{count.id}/board", status_code=302)
     if count and count.status == "open":
         count.status = "cancelled"
         count.completed_by = user.id

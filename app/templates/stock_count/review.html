@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+{% block title %}Review {{ count.ref_no }} · {{ app_name }}{% endblock %}
+{% block content %}
+<style>
+  .rv-short { color: var(--danger); font-weight: 700; }
+  .rv-over { color: var(--warn); font-weight: 700; }
+  .rv-ok { color: var(--ok); font-weight: 700; }
+  .rv-parts { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+  .rv-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  .rv-actions form { margin: 0; }
+  .rv-actions button { font-size: 12.5px; padding: 4px 10px; }
+  .rv-finish { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; margin-top: 18px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+</style>
+{% set here = request.url.path ~ ('?' ~ request.url.query if request.url.query else '') %}
+
+<div class="page-head">
+  <div>
+    <h1 class="page-title">Review {{ count.ref_no }}</h1>
+    <p class="muted">Every item's count is the total from all its shelves. Look at the short/over items, send any doubtful one back for a recount,
+      then finish the count once. Biggest peso difference first.</p>
+  </div>
+  <div class="head-actions">
+    <a class="btn-link" href="/stock-count/{{ count.id }}/board">← Board</a>
+  </div>
+</div>
+
+<div class="pill-filter-bar">
+  {% for key, label in views.items() %}
+  <a class="cat-pill {{ 'active' if view == key }}" href="/stock-count/{{ count.id }}/review?view={{ key }}{% if form_id %}&form_id={{ form_id }}{% endif %}">
+    {{ label }} <span class="cat-pill-count">{{ '{:,}'.format(tallies[key]) }}</span></a>
+  {% endfor %}
+</div>
+
+<form method="get" action="/stock-count/{{ count.id }}/review" style="margin-bottom:10px;">
+  <input type="hidden" name="view" value="{{ view }}">
+  <label style="margin:0;font-size:12.5px;color:var(--muted);">{{ 'Usual shelf' if view == 'uncounted' else 'Counted on' }}
+    <select name="form_id" onchange="this.form.submit()" style="display:block;margin-top:4px;max-width:240px;">
+      <option value="0">All shelves</option>
+      {% for f in forms %}<option value="{{ f.id }}" {{ 'selected' if f.id == form_id }}>{{ f.label }}</option>{% endfor %}
+    </select>
+  </label>
+</form>
+
+<div class="table-wrap">
+  <table class="grid">
+    {% if view == 'uncounted' %}
+    <thead><tr><th>Item</th><th>Usual shelf</th><th>System now</th><th></th></tr></thead>
+    <tbody>
+      {% for r in rows %}
+      <tr>
+        <td class="strong">{{ r.p.name }}</td>
+        <td>{{ r.shelf }}</td>
+        <td>{{ r.system_text }}</td>
+        <td>
+          <form method="post" action="/stock-count/{{ count.id }}/review/zero/{{ r.p.id }}" style="margin:0;"
+                onsubmit="return confirm({{ ('Count ' ~ r.p.name ~ ' as 0 on ' ~ r.shelf ~ '? Finishing the count will then set its stock to 0.')|tojson }})">
+            <input type="hidden" name="back" value="{{ here }}">
+            <button class="btn-link" type="submit" style="font-size:12.5px;">Count as 0</button>
+          </form>
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="4" class="empty">Every item was counted on some shelf.</td></tr>
+      {% endfor %}
+    </tbody>
+    {% else %}
+    <thead><tr><th>Item</th><th>Counted (all shelves)</th><th>System</th><th>Short / over</th>{% if is_admin %}<th class="num">Value at cost</th>{% endif %}<th></th></tr></thead>
+    <tbody>
+      {% for r in rows %}
+      <tr>
+        <td class="strong">{{ r.p.name if r.p else r.line.product_name }}
+          <div class="rv-parts">{% for part in r.parts %}{{ part.where }}{% if part.who %} ({{ part.who }}){% endif %}: {{ part.text }}{% if not loop.last %} · {% endif %}{% endfor %}</div>
+        </td>
+        <td>{{ r.counted_text }}</td>
+        <td>{{ r.system_text }}</td>
+        <td><span class="{{ {'short': 'rv-short', 'over': 'rv-over', 'ok': 'rv-ok'}[r.var_kind] }}">{{ r.var_text }}</span>
+          {% if r.line.review_status %}<div class="rv-parts">{{ 'Sent back' if r.line.review_status == 'recount' else 'Accepted' }}{% if r.reviewer %} by {{ r.reviewer }}{% endif %}</div>{% endif %}
+        </td>
+        {% if is_admin %}<td class="num {{ 'rv-short' if r.var_kind == 'short' }}">{{ r.value }}</td>{% endif %}
+        <td>
+          <div class="rv-actions">
+            {% if r.line.review_status != 'recount' %}
+            <form method="post" action="/stock-count/{{ count.id }}/review/{{ r.line.id }}">
+              <input type="hidden" name="action" value="recount"><input type="hidden" name="back" value="{{ here }}">
+              <button class="btn-secondary" type="submit" title="Send it back to the shelf form(s) it was counted on">Recount</button>
+            </form>
+            {% endif %}
+            {% if r.var_kind != 'ok' and r.line.review_status != 'accepted' %}
+            <form method="post" action="/stock-count/{{ count.id }}/review/{{ r.line.id }}">
+              <input type="hidden" name="action" value="accept"><input type="hidden" name="back" value="{{ here }}">
+              <button class="btn-secondary" type="submit" title="The short/over was checked and stands">Accept</button>
+            </form>
+            {% endif %}
+            {% if r.line.review_status %}
+            <form method="post" action="/stock-count/{{ count.id }}/review/{{ r.line.id }}">
+              <input type="hidden" name="action" value="clear"><input type="hidden" name="back" value="{{ here }}">
+              <button class="btn-link" type="submit" style="font-size:12.5px;">Undo</button>
+            </form>
+            {% endif %}
+          </div>
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="{{ 6 if is_admin else 5 }}" class="empty">Nothing here.</td></tr>
+      {% endfor %}
+    </tbody>
+    {% endif %}
+  </table>
+</div>
+
+{% if pages > 1 %}
+<div style="display:flex;gap:10px;align-items:center;margin-top:10px;">
+  {% if page > 1 %}<a class="btn-link" href="/stock-count/{{ count.id }}/review?view={{ view }}&form_id={{ form_id }}&page={{ page - 1 }}">‹ Previous</a>{% endif %}
+  <span class="muted" style="font-size:13px;">Page {{ page }} of {{ pages }} · {{ '{:,}'.format(total) }} items</span>
+  {% if page < pages %}<a class="btn-link" href="/stock-count/{{ count.id }}/review?view={{ view }}&form_id={{ form_id }}&page={{ page + 1 }}">Next ›</a>{% endif %}
+</div>
+{% endif %}
+
+<div class="rv-finish">
+  {% if can_finish %}
+  <form method="post" action="/stock-count/{{ count.id }}/finish" style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin:0;"
+        onsubmit="return confirm({{ ('Finish ' ~ count.ref_no ~ '? Every item with a short/over (' ~ (tallies.variance + tallies.accepted) ~ ') will have its stock corrected to what was counted, dated ' ~ (count.count_date.strftime('%b %d, %Y') if count.count_date else 'today') ~ '. Items nobody counted (' ~ tallies.uncounted ~ ') stay as they are. This cannot be undone in bulk.')|tojson }})">
+    <label style="margin:0;">Reason for the short/over
+      <select name="reason">
+        {% for value, label in adjustment_reasons %}<option value="{{ value }}" {{ 'selected' if value == 'count_correction' }}>{{ label }}</option>{% endfor %}
+      </select>
+    </label>
+    <button class="btn" type="submit">✓ Finish count &amp; correct stock</button>
+  </form>
+  <span class="muted" style="font-size:13px;">All {{ forms_total }} shelf forms are done.
+    {% if tallies.uncounted %}{{ '{:,}'.format(tallies.uncounted) }} item(s) were not counted anywhere — their stock stays as it is.{% endif %}</span>
+  {% else %}
+  <div>
+    <strong>Not ready to finish yet.</strong>
+    <ul style="margin:6px 0 0;padding-left:18px;font-size:13px;">
+      {% if not_done %}<li>{{ not_done|length }} shelf form(s) not done: {{ not_done|map(attribute='label')|join(', ') }}. <a class="btn-link" style="font-size:13px;" href="/stock-count/{{ count.id }}/board">Board</a></li>{% endif %}
+      {% if tallies.recount %}<li>{{ tallies.recount }} item(s) sent back for a recount and not counted again yet. <a class="btn-link" style="font-size:13px;" href="/stock-count/{{ count.id }}/review?view=recount">See them</a></li>{% endif %}
+    </ul>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

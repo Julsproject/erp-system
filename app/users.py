@@ -19,6 +19,10 @@ ROLES = [
     # Not a person — the account a wall screen signs in as. Confined to
     # /display and blocked from everything else (see main.confine_display).
     ("display", "Store Display (screen only)"),
+    # A stock-count helper: signs in on a phone and can only count the shelf
+    # forms a manager assigns them — no POS, prices or system quantities.
+    # Pinned to /scan by main.confine_display.
+    ("counter", "Counter (stock count only)"),
 ]
 
 

@@ -10,6 +10,7 @@
     </h1>
     <p class="muted">
       Started {{ count.created_at.strftime('%b %d, %Y %I:%M %p') if count.created_at else '' }}
+      {% if count.by_shelf %} · counted by shelf ({{ count.forms|length }} shelf forms){% endif %}
       {% if count.completed_at %} · {{ 'Completed' if count.status == 'completed' else 'Cancelled' }} {{ count.completed_at.strftime('%b %d, %Y %I:%M %p') }}{% endif %}
     </p>
     <div style="display:flex;align-items:center;gap:8px;margin-top:6px;flex-wrap:wrap;">

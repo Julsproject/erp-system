@@ -24,6 +24,10 @@
           <span class="txn" style="background:#ede9fe;color:#6d28d9;">Admin</span>
           {% elif u.role == 'manager' %}
           <span class="txn" style="background:#fef3c7;color:#b45309;">Manager</span>
+          {% elif u.role == 'counter' %}
+          <span class="txn" style="background:#ccfbf1;color:#0f766e;" title="Stock count only — signs in on the phone scanner">Counter</span>
+          {% elif u.role == 'display' %}
+          <span class="txn" style="background:#f1f5f9;color:#475569;" title="Wall screen — not a person">Store Display</span>
           {% else %}
           <span class="txn" style="background:#e0f2fe;color:#0369a1;">Cashier</span>
           {% endif %}

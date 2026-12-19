@@ -64,6 +64,23 @@ def is_display(user) -> bool:
     return user is not None and (user.role or "").lower() == "display"
 
 
+def is_counter(user) -> bool:
+    """A stock-count helper — a person, but not counter staff.
+
+    Like `display`, it sits outside the three rings: it fails every one of
+    them, so no normal page lets it in, and `main.confine_display` pins it to
+    the phone scanner (/scan). There it only sees the shelf forms it has been
+    assigned in a count by shelf, and counts blind (never the system qty,
+    prices or costs) — see count_forms.py.
+    """
+    return user is not None and (user.role or "").lower() == "counter"
+
+
+def can_count(user) -> bool:
+    """Anyone who may enter counts: counter staff, or a Counter helper."""
+    return is_floor_staff(user) or is_counter(user)
+
+
 def safe_back_url(raw: str, fallback: str) -> str:
     """A caller-supplied "return here afterwards" URL, made safe to redirect to.
 

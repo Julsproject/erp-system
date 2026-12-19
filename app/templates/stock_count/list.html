@@ -10,6 +10,12 @@
   <div class="head-actions">
     <a class="btn-secondary" href="/stock-count/items">📋 Counted Items</a>
     {% if not open_count %}
+    {% if is_admin_user %}
+    <form method="post" action="/stock-count/start-by-shelf"
+          onsubmit="return confirm('Start a count by shelf? It opens one count form per shelf for today. You then assign a counter to each shelf.');">
+      <button class="btn-secondary" type="submit" title="The whole store, one form per shelf, each counted by its own person">+ Start count by shelf</button>
+    </form>
+    {% endif %}
     <form method="post" action="/stock-count/start">
       <button class="btn" type="submit">+ Start new count</button>
     </form>
@@ -17,10 +23,20 @@
   </div>
 </div>
 
+{% if start_error %}
+<div class="alert">Another count is still open. Finish or cancel it first — only one count can be open at a time.</div>
+{% endif %}
+
 {% if open_count %}
 <div class="alert" style="background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8;display:flex;justify-content:space-between;align-items:center;">
-  <span><strong>{{ open_count.ref_no }}</strong> is currently open — started {{ open_count.created_at.strftime('%b %d, %Y %I:%M %p') if open_count.created_at else '' }}.</span>
+  <span><strong>{{ open_count.ref_no }}</strong>{% if open_count.by_shelf %} (count by shelf){% endif %} is currently open — started {{ open_count.created_at.strftime('%b %d, %Y %I:%M %p') if open_count.created_at else '' }}.</span>
+  {% if open_count.by_shelf and is_admin_user %}
+  <a class="btn-secondary" href="/stock-count/{{ open_count.id }}/board">Open the shelf board →</a>
+  {% elif open_count.by_shelf %}
+  <a class="btn-secondary" href="/scan">Count your shelf on the phone →</a>
+  {% else %}
   <a class="btn-secondary" href="/stock-count/{{ open_count.id }}?back={{ back_here() }}">Continue counting →</a>
+  {% endif %}
 </div>
 {% endif %}
 

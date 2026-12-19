@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from starlette.middleware.sessions import SessionMiddleware
 
 from . import (
-    accounting, activity, audit, backup, banking, cheque_books, credits, customers, dashboard, deliveries,
+    accounting, activity, audit, backup, banking, cheque_books, count_forms, credits, customers, dashboard, deliveries,
     display, encoders, expenses, inventory_adjustments, models, unit_change, notifications, payments, pdc, pos, products, purchases, quotations,
     reports, sales, scanner, shelves, shifts, si_numbers, stock_count, suppliers, users,
 )
@@ -36,6 +36,10 @@ app.mount("/static", StaticFiles(directory="app/static"), name="static")
 # Where a signed-in `display` account is allowed to go. Everything else is
 # bounced back to the screen itself.
 _DISPLAY_ALLOWED = ("/display", "/static", "/logout", "/login", "/health", "/favicon.ico")
+# Where a signed-in `counter` (stock-count helper) may go: the phone scanner
+# and nothing else. The scanner's own routes then limit it further to the
+# shelf forms it's assigned (see deps.is_counter, count_forms.py).
+_COUNTER_ALLOWED = ("/scan", "/static", "/logout", "/login", "/health", "/favicon.ico")
 
 
 @app.middleware("http")
@@ -64,6 +68,11 @@ async def confine_display(request: Request, call_next):
             # Belt and braces: a screen never writes anything.
             if request.method not in ("GET", "HEAD"):
                 return RedirectResponse("/display", status_code=status.HTTP_302_FOUND)
+        elif role == "counter":
+            # A count helper: the phone scanner only. Writes are allowed —
+            # saving a count is the whole job — but only under /scan.
+            if not request.url.path.startswith(_COUNTER_ALLOWED):
+                return RedirectResponse("/scan", status_code=status.HTTP_302_FOUND)
     return await call_next(request)
 
 
@@ -137,6 +146,7 @@ app.include_router(notifications.router)
 app.include_router(shifts.router)
 app.include_router(stock_count.router)
 app.include_router(scanner.router)
+app.include_router(count_forms.router)
 app.include_router(inventory_adjustments.router)
 app.include_router(unit_change.router)
 app.include_router(shelves.router)
@@ -207,7 +217,14 @@ def login_submit(
     db.commit()
     # The wall screen signs in once and is left running — land it on the
     # display rather than a dashboard it isn't allowed to open.
-    landing = "/display" if (user.role or "").lower() == "display" else safe_back_url(next, "/")
+    role = (user.role or "").lower()
+    if role == "display":
+        landing = "/display"
+    elif role == "counter":
+        # A count helper only ever works the phone scanner.
+        landing = next if safe_back_url(next, "").startswith("/scan") else "/scan"
+    else:
+        landing = safe_back_url(next, "/")
     return RedirectResponse(landing, status_code=status.HTTP_302_FOUND)
 
 

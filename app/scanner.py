@@ -29,7 +29,7 @@ from sqlalchemy.orm import Session
 
 from . import audit, models
 from .database import get_db
-from .deps import get_current_user, is_admin, is_floor_staff, is_staff
+from .deps import can_count, get_current_user, is_admin, is_counter, is_floor_staff, is_staff
 from .products import (
     _barcode_data_uri,
     _product_snapshot,
@@ -201,12 +201,15 @@ def scan_page(request: Request, code: str = "", id: int = 0, user=Depends(get_cu
     if not user:
         here = "/scan" + (f"?code={quote(code)}" if code else (f"?id={id}" if id else ""))
         return RedirectResponse("/login?next=" + quote(here, safe=""), status_code=302)
-    if not is_floor_staff(user):
+    if not can_count(user):
         return RedirectResponse("/", status_code=302)
+    counter = is_counter(user)
     return templates.TemplateResponse("scanner/scan.html", {
         "request": request, "user": user, "app_name": request.app.title,
-        "can_assign": is_staff(user), "is_admin": is_admin(user),
-        "start_code": (code or "").strip(), "start_id": id,
+        "can_assign": is_staff(user), "is_admin": is_admin(user), "is_staff": is_staff(user),
+        # A Counter helper only gets the Count tab (its shelf forms).
+        "is_counter": counter,
+        "start_code": "" if counter else (code or "").strip(), "start_id": 0 if counter else id,
     })
 
 
@@ -458,6 +461,9 @@ def scan_count(shelf_id: int = 0, db: Session = Depends(get_db), user=Depends(ge
     if not is_floor_staff(user):
         return _deny(user)
     count = _open_count(db)
+    if count and count.by_shelf:
+        # Counted on shelf forms instead (count_forms.py, /scan/forms).
+        return {"ok": True, "by_shelf": True}
     out = {"ok": True, "count": _count_summary(db, count), "lines": _recent_lines(db, count) if count else []}
     if count and shelf_id:
         counted = {pid for (pid,) in db.query(models.StockCountLine.product_id)
@@ -480,6 +486,8 @@ def scan_count_start(db: Session = Depends(get_db), user=Depends(get_current_use
     if not is_floor_staff(user):
         return _deny(user)
     count = _open_count(db)
+    if count and count.by_shelf:
+        return {"ok": True, "by_shelf": True}
     if not count:
         count = models.StockCount(status="open", created_by=user.id, count_date=datetime.now(MANILA).date())
         db.add(count)
@@ -498,6 +506,8 @@ def scan_count_item(code: str = "", id: int = 0, db: Session = Depends(get_db), 
     count = _open_count(db)
     if not count:
         return {"ok": False, "error": "No count is open. Start one first."}
+    if count.by_shelf:
+        return {"ok": False, "by_shelf": True, "error": "This count is by shelf — open your shelf form."}
     code = (code or "").strip()
     p = None
     if id:
