@@ -146,8 +146,8 @@
   </details>
   {% endif %}
 
-  {% if subcategories %}
-  {% set current_subcat = subcategories|selectattr('id', 'equalto', subcategory_id)|map(attribute='name')|first if subcategory_id else None %}
+  {% if subcategories or no_subcategory_count %}
+  {% set current_subcat = 'No sub category' if subcategory_id == -1 else (subcategories|selectattr('id', 'equalto', subcategory_id)|map(attribute='name')|first if subcategory_id else None) %}
   <details class="filter-drop">
     <summary>{{ current_subcat or 'All sub categories' }}
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M6 9l6 6 6-6"/></svg>
@@ -155,6 +155,11 @@
     <div class="filter-panel pills-panel">
       <div class="cat-pills">
         <a class="cat-pill {{ 'active' if not subcategory_id }}" href="/products?{{ qs_base }}{{ 'category_id=' ~ category_id ~ '&' if category_id }}subcategory_id=0">All sub categories</a>
+        {% if no_subcategory_count %}
+        <a class="cat-pill {{ 'active' if subcategory_id == -1 }}" href="/products?{{ qs_base }}{{ 'category_id=' ~ category_id ~ '&' if category_id }}subcategory_id=-1">
+          No sub category <span class="cat-pill-count">{{ no_subcategory_count }}</span>
+        </a>
+        {% endif %}
         {% for sc in subcategories %}
         <a class="cat-pill {{ 'active' if subcategory_id == sc.id }}" href="/products?{{ qs_base }}{{ 'category_id=' ~ category_id ~ '&' if category_id }}subcategory_id={{ sc.id }}">
           {{ sc.name }} <span class="cat-pill-count">{{ subcat_counts.get(sc.id, 0) }}</span>

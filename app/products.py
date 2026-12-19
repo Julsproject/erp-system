@@ -626,7 +626,9 @@ def list_products(
         query = query.filter(models.Product.category_id.is_(None))
     elif category_id:
         query = query.filter(models.Product.category_id == category_id)
-    if subcategory_id:
+    if subcategory_id == -1:  # sentinel for "No sub category"
+        query = query.filter(models.Product.subcategory_id.is_(None))
+    elif subcategory_id:
         query = query.filter(models.Product.subcategory_id == subcategory_id)
     if shelf_id == -1:  # sentinel for "No shelf" — a real Shelf.id is never negative
         query = query.filter(models.Product.shelf_id.is_(None))
@@ -757,6 +759,7 @@ def list_products(
         .order_by(models.SubCategory.name)
         .all()
     ) if subcat_counts else []
+    no_subcategory_count = base_for_subcounts.filter(models.Product.subcategory_id.is_(None)).count()
 
     # Shelf pills: same live-count idea, independent of Category/Sub Category
     # (a shelf can hold products from any category).
@@ -811,6 +814,7 @@ def list_products(
             "subcategory_id": subcategory_id,
             "subcategories": subcategories,
             "subcat_counts": subcat_counts,
+            "no_subcategory_count": no_subcategory_count,
             "shelf_id": shelf_id,
             "shelves": shelves,
             "shelf_counts": shelf_counts,
@@ -902,7 +906,9 @@ def export_products_excel(
         query = query.filter(models.Product.category_id.is_(None))
     elif category_id:
         query = query.filter(models.Product.category_id == category_id)
-    if subcategory_id:
+    if subcategory_id == -1:  # sentinel for "No sub category"
+        query = query.filter(models.Product.subcategory_id.is_(None))
+    elif subcategory_id:
         query = query.filter(models.Product.subcategory_id == subcategory_id)
     if shelf_id == -1:  # sentinel for "No shelf" — a real Shelf.id is never negative
         query = query.filter(models.Product.shelf_id.is_(None))
@@ -984,15 +990,20 @@ def export_products_excel(
 PRICE_LIST_PAGE_SIZE = 50
 
 
-def _price_list_query(db: Session, category_id: int):
+def _price_list_query(db: Session, category_id: int, sub_id: int = 0):
     """The exact row set for the price list — Category / Product / Unit /
     Selling Price — shared by the HTML preview and the Excel export so the
-    two can never drift apart (same idea as pricing.needs_review_expr)."""
+    two can never drift apart (same idea as pricing.needs_review_expr).
+    -1 for category/sub category = items that have none."""
     query = db.query(models.Product).filter(models.Product.is_active.is_(True))
     if category_id == -1:
         query = query.filter(models.Product.category_id.is_(None))
     elif category_id:
         query = query.filter(models.Product.category_id == category_id)
+    if sub_id == -1:
+        query = query.filter(models.Product.subcategory_id.is_(None))
+    elif sub_id:
+        query = query.filter(models.Product.subcategory_id == sub_id)
     return (query.outerjoin(models.Category, models.Product.category_id == models.Category.id)
             .outerjoin(models.SubCategory, models.Product.subcategory_id == models.SubCategory.id))
 
@@ -1003,15 +1014,15 @@ def _price_list_order():
 
 
 @router.get("/products/price-list", response_class=HTMLResponse)
-def price_list_preview(request: Request, category_id: int = 0, q: str = "", page: int = 1, back: str = "",
-                       db: Session = Depends(get_db), user=Depends(get_current_user)):
+def price_list_preview(request: Request, category_id: int = 0, sub_id: int = 0, q: str = "", page: int = 1,
+                       back: str = "", db: Session = Depends(get_db), user=Depends(get_current_user)):
     """HTML preview of the price list before downloading — same rows, same
     order, as export_price_list_excel below, a page at a time. The search
     narrows only the preview; the download is always the whole category."""
     if not user:
         return RedirectResponse("/login", status_code=302)
     q = (q or "").strip()
-    query = _price_list_query(db, category_id)
+    query = _price_list_query(db, category_id, sub_id)
     if q:
         query = query.filter(
             multi_word_ilike(models.Product.name, q) | models.Category.name.ilike(f"%{q}%")
@@ -1027,10 +1038,14 @@ def price_list_preview(request: Request, category_id: int = 0, q: str = "", page
         .all()
     )
     categories = db.query(models.Category).order_by(models.Category.name).all()
+    subs = db.query(models.SubCategory).order_by(models.SubCategory.name)
+    if category_id > 0:  # only the chosen category's sub categories
+        subs = subs.filter(models.SubCategory.category_id == category_id)
     return templates.TemplateResponse(
         "products/price_list.html",
         {"request": request, "app_name": request.app.title, "user": user,
          "products": products, "categories": categories, "category_id": category_id,
+         "subcategories": subs.all(), "sub_id": sub_id,
          "q": q, "page": page, "pages": pages, "total": total,
          # the (filtered) Inventory list it was opened from
          "back": safe_back_url(back, "/products")},
@@ -1040,6 +1055,7 @@ def price_list_preview(request: Request, category_id: int = 0, q: str = "", page
 @router.get("/products/price-list.xlsx")
 def export_price_list_excel(
     category_id: int = 0,
+    sub_id: int = 0,
     db: Session = Depends(get_db),
     user=Depends(get_current_user),
 ):
@@ -1054,7 +1070,7 @@ def export_price_list_excel(
     if not user:
         return RedirectResponse("/login", status_code=302)
 
-    products = _price_list_query(db, category_id).order_by(*_price_list_order()).all()
+    products = _price_list_query(db, category_id, sub_id).order_by(*_price_list_order()).all()
 
     wb = openpyxl.Workbook()
     ws = wb.active

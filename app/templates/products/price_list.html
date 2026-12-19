@@ -8,22 +8,29 @@
   </div>
   <div class="head-actions">
     <a class="btn-secondary" href="{{ back }}">← Inventory</a>
-    <a class="btn" href="/products/price-list.xlsx?category_id={{ category_id }}">⬇ Download Excel</a>
+    <a class="btn" href="/products/price-list.xlsx?category_id={{ category_id }}&sub_id={{ sub_id }}">⬇ Download Excel</a>
   </div>
 </div>
 
 <div class="toolbar" style="margin-bottom:14px;">
   <form method="get" action="/products/price-list" style="display:flex;align-items:center;gap:8px;flex:1;flex-wrap:wrap;">
     <input type="hidden" name="back" value="{{ back }}">
-    <select name="category_id" onchange="this.form.submit()" style="padding:8px 10px;border:1px solid var(--line-2);border-radius:8px;font-size:13px;background:var(--surface);color:var(--ink);">
+    <select name="category_id" onchange="this.form.sub_id.value='0'; this.form.submit()" style="padding:8px 10px;border:1px solid var(--line-2);border-radius:8px;font-size:13px;background:var(--surface);color:var(--ink);">
       <option value="0">All categories</option>
       {% for c in categories %}
       <option value="{{ c.id }}" {{ 'selected' if c.id == category_id }}>{{ c.name }}</option>
       {% endfor %}
     </select>
+    <select name="sub_id" onchange="this.form.submit()" style="padding:8px 10px;border:1px solid var(--line-2);border-radius:8px;font-size:13px;background:var(--surface);color:var(--ink);">
+      <option value="0">All sub categories</option>
+      {% for c in subcategories %}
+      <option value="{{ c.id }}" {{ 'selected' if c.id == sub_id }}>{{ c.name }}</option>
+      {% endfor %}
+      <option value="-1" {{ 'selected' if sub_id == -1 }}>— No sub category —</option>
+    </select>
     <input class="search" type="search" name="q" id="plSearch" value="{{ q }}" placeholder="Search product, category or sub category…" style="margin-left:auto;">
     <button class="btn-secondary" type="submit">Search</button>
-    {% if q %}<a class="btn-link" href="/products/price-list?category_id={{ category_id }}&back={{ back|urlencode }}">Clear</a>{% endif %}
+    {% if q %}<a class="btn-link" href="/products/price-list?category_id={{ category_id }}&sub_id={{ sub_id }}&back={{ back|urlencode }}">Clear</a>{% endif %}
   </form>
 </div>
 
@@ -49,7 +56,7 @@
 </div>
 {% if pages > 1 %}
 <div class="pager">
-  {% set page_qs = '&category_id=' ~ category_id ~ ('&q=' ~ q|urlencode if q) ~ '&back=' ~ back|urlencode %}
+  {% set page_qs = '&category_id=' ~ category_id ~ '&sub_id=' ~ sub_id ~('&q=' ~ q|urlencode if q) ~ '&back=' ~ back|urlencode %}
   {% if page > 1 %}<a class="btn-secondary" href="/products/price-list?page={{ page - 1 }}{{ page_qs }}">← Prev</a>{% endif %}
   <span class="muted">Page {{ page }} of {{ pages }}</span>
   {% if page < pages %}<a class="btn-secondary" href="/products/price-list?page={{ page + 1 }}{{ page_qs }}">Next →</a>{% endif %}
