@@ -1363,7 +1363,7 @@ def _include_editable(count: models.StockCount) -> bool:
 @router.get("/stock-count/items", response_class=HTMLResponse)
 def stock_count_items(
     request: Request, scope: str = "pending", count_id: int = 0, q: str = "", only: str = "",
-    page: int = 1, msg: str = "", back: str = "",
+    shelf_id: int = 0, page: int = 1, msg: str = "", back: str = "",
     db: Session = Depends(get_db), user=Depends(get_current_user),
 ):
     if not user:
@@ -1372,7 +1372,14 @@ def stock_count_items(
         return RedirectResponse("/pos", status_code=302)
     scope = scope if scope in ITEMS_SCOPES else "pending"
     SC, SCL = models.StockCount, models.StockCountLine
-    base = db.query(SCL).join(SC, SC.id == SCL.stock_count_id).filter(SC.status != "cancelled")
+    base = (db.query(SCL).join(SC, SC.id == SCL.stock_count_id)
+            .join(models.Product, models.Product.id == SCL.product_id)
+            .filter(SC.status != "cancelled"))
+    # Shelf = the item's shelf in Inventory now; -1 = items with no shelf.
+    if shelf_id == -1:
+        base = base.filter(models.Product.shelf_id.is_(None))
+    elif shelf_id:
+        base = base.filter(models.Product.shelf_id == shelf_id)
     if scope == "pending":
         base = base.filter(SC.effective_applied_at.is_(None))
     elif scope == "applied":
@@ -1401,6 +1408,7 @@ def stock_count_items(
         items.append({
             "id": l.id, "name": l.product_name, "product_id": l.product_id, "count": c,
             "unit": l.product.unit_type.name if l.product and l.product.unit_type else "",
+            "shelf": l.product.shelf.name if l.product and l.product.shelf else "",
             "system": system, "counted": counted, "variance": counted - system,
             "include": l.include_in_beginning, "editable": _include_editable(c),
             "changed_at": l.include_changed_at,
@@ -1412,6 +1420,7 @@ def stock_count_items(
         {"request": request, "app_name": request.app.title, "user": user,
          "items": items, "counts": counts, "scopes": ITEMS_SCOPES, "scope": scope,
          "count_id": count_id, "q": q, "only": only, "page": page, "pages": pages, "total": total,
+         "shelf_id": shelf_id, "shelves": db.query(models.Shelf).order_by(models.Shelf.name).all(),
          "excluded_total": excluded_total, "can_edit": is_staff(user), "msg": msg,
          # where "← Back" goes: the count it was opened from, else Stock Count
          "back": safe_back_url(back, "/stock-count")},

@@ -225,7 +225,8 @@ def _to_decimal(value: str, default: str = "0") -> Decimal:
 
 
 def _get_or_create_category(db: Session, name: str):
-    name = (name or "").strip()
+    # Categories and sub categories are kept in CAPITALS (owner's choice, 2026-12-19).
+    name = (name or "").strip().upper()
     if not name:
         return None
     existing = db.query(models.Category).filter(func.lower(models.Category.name) == name.lower()).first()
@@ -238,7 +239,7 @@ def _get_or_create_category(db: Session, name: str):
 
 
 def _get_or_create_subcategory(db: Session, name: str, category: models.Category = None):
-    name = (name or "").strip()
+    name = (name or "").strip().upper()
     if not name:
         return None
     existing = db.query(models.SubCategory).filter(func.lower(models.SubCategory.name) == name.lower()).first()

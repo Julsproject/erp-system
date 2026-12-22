@@ -33,6 +33,13 @@
       <option value="excluded" {{ 'selected' if only == 'excluded' }}>Excluded only ({{ excluded_total }})</option>
     </select>
   </label>
+  <label style="margin:0;font-size:12.5px;color:var(--muted);">Shelf
+    <select name="shelf_id" onchange="this.form.submit()" style="display:block;margin-top:4px;">
+      <option value="0">All shelves</option>
+      {% for s in shelves %}<option value="{{ s.id }}" {{ 'selected' if s.id == shelf_id }}>{{ s.name }}</option>{% endfor %}
+      <option value="-1" {{ 'selected' if shelf_id == -1 }}>— No shelf —</option>
+    </select>
+  </label>
   <label style="margin:0;font-size:12.5px;color:var(--muted);">Product
     <input type="search" name="q" value="{{ q }}" placeholder="Search name…" style="display:block;margin-top:4px;">
   </label>
@@ -57,7 +64,7 @@
     <thead>
       <tr>
         {% if can_edit %}<th><input type="checkbox" onchange="document.querySelectorAll('.rowChk').forEach(c => c.checked = this.checked); updateBulk()"></th>{% endif %}
-        <th>Product</th><th>Count</th><th>Count Date</th><th>Effective Date</th>
+        <th>Product</th><th>Shelf</th><th>Count</th><th>Count Date</th><th>Effective Date</th>
         <th class="num">System</th><th class="num">Counted</th><th class="num">Variance</th>
         <th>Include in beginning</th>
       </tr>
@@ -67,6 +74,7 @@
       <tr {% if not i.include %}style="opacity:.6;"{% endif %} id="row{{ i.id }}">
         {% if can_edit %}<td>{% if i.editable %}<input type="checkbox" class="rowChk" name="line_ids" value="{{ i.id }}" onchange="updateBulk()">{% endif %}</td>{% endif %}
         <td class="strong"><a href="/products/{{ i.product_id }}/stock-card?back={{ back_here() }}">{{ i.name }}</a>{% if i.unit %} <span class="muted" style="font-weight:400;font-size:12px;">{{ i.unit }}</span>{% endif %}</td>
+        <td class="muted" style="font-size:13px;">{{ i.shelf or '—' }}</td>
         <td><a class="btn-link" href="/stock-count/{{ i.count.id }}?back={{ back_here() }}">{{ i.count.ref_no }}</a>
           {% if i.count.status == 'open' %}<span class="txn" style="background:#eff6ff;color:#1d4ed8;">open</span>{% endif %}</td>
         <td>{{ i.count.count_date.strftime('%b %d, %Y') if i.count.count_date else '—' }}</td>
@@ -88,7 +96,7 @@
         </td>
       </tr>
       {% else %}
-      <tr><td colspan="{{ 9 if can_edit else 8 }}" class="empty">No counted items match.</td></tr>
+      <tr><td colspan="{{ 10 if can_edit else 9 }}" class="empty">No counted items match.</td></tr>
       {% endfor %}
     </tbody>
   </table>
@@ -97,7 +105,7 @@
 
 {% if pages > 1 %}
 <div class="pager" style="display:flex;gap:10px;align-items:center;margin-top:12px;">
-  {% set qs = 'scope=' ~ scope ~ '&count_id=' ~ count_id ~ '&only=' ~ only ~ '&q=' ~ (q|urlencode) ~ '&back=' ~ (back|urlencode) %}
+  {% set qs = 'scope=' ~ scope ~ '&count_id=' ~ count_id ~ '&only=' ~ only ~ '&shelf_id=' ~ shelf_id ~ '&q=' ~ (q|urlencode) ~ '&back=' ~ (back|urlencode) %}
   {% if page > 1 %}<a class="btn-link" href="/stock-count/items?{{ qs }}&page={{ page - 1 }}">← Prev</a>{% endif %}
   <span class="muted">Page {{ page }} of {{ pages }}</span>
   {% if page < pages %}<a class="btn-link" href="/stock-count/items?{{ qs }}&page={{ page + 1 }}">Next →</a>{% endif %}
