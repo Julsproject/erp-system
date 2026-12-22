@@ -71,17 +71,22 @@ def _restore_cost_before(product: models.Product, lines) -> Decimal | None:
     """Undoing a delivery (Edit Items or Cancel) also puts back the cost this
     purchase blended in — e.g. 4 gal at ₱1,058 keyed onto the wrong item left
     it costing ₱1,058 instead of its ₱440. `lines` are this purchase's lines
-    for the product. Only when nothing has moved the cost since (it still
-    equals what the purchase left it at) and there was a real cost before;
-    a later delivery that already re-averaged on top is left alone. Returns
-    the restored cost, or None."""
+    for the product, whose stock has already been taken back out. Only when
+    nothing has moved the cost since (it still equals what the purchase left
+    it at); a later delivery that already re-averaged on top is left alone.
+    An item that had no cost goes back to ₱0 too (FLATCORD #12 kept a THHN
+    roll's ₱19,140, 2026-12-19) — unless some of the delivery was already
+    sold (on hand now below zero): those sales were costed at it, so it
+    stays. Returns the restored cost (can be 0), or None."""
     lines = sorted((l for l in lines if l.new_cost is not None and l.old_cost is not None), key=lambda l: l.id or 0)
     if not lines:
         return None
     before = Decimal(str(lines[0].old_cost)).quantize(CENTS, rounding=ROUND_HALF_UP)
     left_at = Decimal(str(lines[-1].new_cost)).quantize(CENTS, rounding=ROUND_HALF_UP)
     current = Decimal(str(product.cost_price or 0)).quantize(CENTS, rounding=ROUND_HALF_UP)
-    if before <= 0 or before == current or current != left_at:
+    if before < 0 or before == current or current != left_at:
+        return None
+    if before == 0 and Decimal(str(product.total_qty or 0)) < 0:
         return None
     product.cost_price = before
     return before
